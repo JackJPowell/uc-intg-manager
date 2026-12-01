@@ -4,17 +4,14 @@ To generate the license overview file for remote-ui, [pip-licenses](https://pypi
 to extract the license information in JSON format. The output JSON is then transformed in a Markdown file with a
 custom script.
 
-Create a virtual environment for pip-licenses, since it operates on the packages installed with pip:
+Install the locked packaging tools (including pip-licenses):
 ```shell
-python3 -m venv env
-source env/bin/activate
-pip3 install -r requirements.txt
+uv sync --locked --no-dev --group build
 ```
-Exit `venv` with `deactivate`.
 
 Gather licenses:
 ```shell
-pip-licenses --python ./env/bin/python \
+uv run --locked --no-dev --group build pip-licenses \
   --with-description --with-urls \
   --with-license-file --no-license-path \
   --with-notice-file \

@@ -1,6 +1,6 @@
 [project]
 name = "uc-intg-manager"
-version = "3.3.3"
+version = "3.4.0"
 description = "Unfolded Circle Integration Manager - Web interface for managing custom integrations"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -15,9 +15,9 @@ urls.Repository = "https://github.com/JackJPowell/uc-intg-manager"
 
 dependencies = [
     # Core dependencies
-    "ucapi==0.7.0",
-    "ucapi-framework==1.9.9",
-    "unfurled>=0.6.6",
+    "ucapi==0.8.0",
+    "ucapi-framework==1.10.0",
+    "unfurled>=0.7.0",
     "pyee>=9.0",
     # Web framework
     "flask>=3.0.0",
@@ -32,7 +32,13 @@ dependencies = [
 ]
 
 [dependency-groups]
+build = ["pyinstaller>=6,<7", "pip-licenses"]
 dev = [
+    "pylint",
+    "flake8-docstrings",
+    "flake8",
+    "black",
+    "isort",
     "mypy>=2.3.0",
     "pytest>=9.1.1",
     "pytest-cov>=7.1.0",

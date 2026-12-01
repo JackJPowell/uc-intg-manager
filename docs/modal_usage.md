@@ -5,9 +5,7 @@
 The release notes feature requires the `markdown` library:
 
 ```bash
-pip install markdown
-# or if using the requirements file
-pip install -r requirements.txt
+uv sync --locked
 ```
 
 ## Overview

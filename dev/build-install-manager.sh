@@ -22,9 +22,18 @@ WORKSPACE="$(cd "$SCRIPT_DIR/.." && pwd)"
 DRIVER_ID="$(jq -r .driver_id "$WORKSPACE/driver.json")"
 INTG_DIR="intg-manager"
 INTG_NAME="manager"
-PYTHON_VER="3.11.12-0.3.0"
 ARTIFACT_DIR="$WORKSPACE/dist-manager"
 ARCHIVE_NAME="uc-intg-manager.tar.gz"
+
+# A native macOS or newer-glibc build cannot be installed on the remote.
+if [[ "$(uname -s)" != Linux || "$(uname -m)" != aarch64 ]]; then
+    echo "Build on native Linux ARM64 (Ubuntu 22.04); use CI for other hosts." >&2
+    exit 1
+fi
+if [[ "$(getconf GNU_LIBC_VERSION)" != "glibc 2.35" ]]; then
+    echo "This device build requires the Ubuntu 22.04 glibc 2.35 baseline." >&2
+    exit 1
+fi
 
 echo "==> Building Integration Manager (driver_id=${DRIVER_ID}) for aarch64..."
 
@@ -36,20 +45,10 @@ npm --prefix "$WORKSPACE/ui" run build
 
 rm -rf "$WORKSPACE/dist/intg-${DRIVER_ID}" "$WORKSPACE/build/intg-${DRIVER_ID}"
 
-docker run --rm --name builder \
-    --platform linux/arm64 \
-    --user="$(id -u):$(id -g)" \
-    -v "$WORKSPACE":/workspace \
-    "docker.io/unfoldedcircle/r2-pyinstaller:${PYTHON_VER}" \
-    bash -c "
-      cd /workspace && \
-      python -m pip install --no-cache-dir -q -r requirements.txt && \
-      pyinstaller --clean --onedir --name intg-${DRIVER_ID} \
-                --collect-all zeroconf \
-                --collect-all quart \
-                --collect-all hypercorn \
-                --add-data 'intg-${INTG_NAME}/static:static' \
-                intg-${INTG_NAME}/driver.py"
+uv run --locked --no-dev --group build pyinstaller \
+    --clean --onedir --strip --name "intg-${DRIVER_ID}" \
+    --collect-all zeroconf --collect-all quart --collect-all hypercorn \
+    --add-data "intg-${INTG_NAME}/static:static" "${INTG_DIR}/driver.py"
 
 echo "==> Packaging archive..."
 rm -rf "$ARTIFACT_DIR"
@@ -70,7 +69,7 @@ curl --silent --show-error --fail --insecure \
     --location "https://${REMOTE_HOST}/api/intg/install?update=true" \
     --user "${REMOTE_USER}:${PIN}" \
     --form "file=@\"${WORKSPACE}/${ARCHIVE_NAME}\"" \
-    | python3 -m json.tool
+    | uv run --locked --no-dev python -m json.tool
 
 echo ""
 echo "Done. Integration Manager updated on https://${REMOTE_HOST}"

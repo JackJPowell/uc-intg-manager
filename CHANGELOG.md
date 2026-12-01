@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 3.4.0 - 2026-12-01
+
+### Changed
+
+- Build device packages natively on Linux ARM64 with Python 3.14 and uv, using a glibc 2.35 baseline for glibc 2.38 devices.
+- Share locked runtime, development, and packaging dependencies across CI, local development, and Docker images.
+- Build Docker images concurrently with device packages while preserving multi-architecture images and stable-only `latest` tags.
+- Update ucapi to 0.8.0, ucapi-framework to 1.10.0, and unfurled to 0.7.0 or later.
+
+---
+
 ## 3.3.3 - 2026-11-17
 
 ### Fixed

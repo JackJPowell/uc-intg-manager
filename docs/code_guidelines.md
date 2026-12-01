@@ -11,19 +11,25 @@
 Install all code linting tools:
 
 ```shell
-pip3 install -r test-requirements.txt
+uv sync --locked
 ```
 
 ### Verify
 
-The following tests are run as GitHub action for each push on the main branch and for pull requests.
-They can also be run anytime on a local developer machine:
+CI runs pytest and mypy alongside UI checks. Run these locally:
 
 ```shell
-python -m pylint intg-manager
-python -m flake8 intg-manager --count --show-source --statistics
-python -m isort intg-manager/. --check --verbose 
-python -m black intg-manager --check --verbose --line-length 120
+uv run --locked pytest intg-manager/tests -q
+uv run --locked mypy intg-manager
+```
+
+Additional style checks:
+
+```shell
+uv run --locked python -m pylint intg-manager
+uv run --locked python -m flake8 intg-manager --count --show-source --statistics
+uv run --locked python -m isort intg-manager/. --check --verbose
+uv run --locked python -m black intg-manager --check --verbose --line-length 120
 ```
 
 Linting integration in PyCharm/IntelliJ IDEA:
@@ -32,7 +38,7 @@ Linting integration in PyCharm/IntelliJ IDEA:
 
 ### Format Code
 ```shell
-python -m black intg-manager --line-length 120
+uv run --locked python -m black intg-manager --line-length 120
 ```
 
 PyCharm/IntelliJ IDEA integration:
@@ -45,5 +51,5 @@ PyCharm/IntelliJ IDEA integration:
 ### Sort Imports
 
 ```shell
-python -m isort intg-manager/.
+uv run --locked python -m isort intg-manager/.
 ```
