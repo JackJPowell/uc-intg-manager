@@ -35,7 +35,9 @@ from sync_api import DOWNLOAD_TIMEOUT, REQUEST_TIMEOUT, DownloadedArchive
 
 _LOG = logging.getLogger(__name__)
 
-BUNDLE_SITE = os.environ.get("UC_BUNDLE_SITE", "https://bundle.unfolded.tools").rstrip("/")
+BUNDLE_SITE = os.environ.get("UC_BUNDLE_SITE", "https://bundle.unfolded.tools").rstrip(
+    "/"
+)
 SETUP_CHOICE_FIELD = "bundle_integration"
 BUILD_TIMEOUT = 15 * 60  # seconds; builds usually take under two minutes
 POLL_INTERVAL = 3.0
@@ -79,13 +81,20 @@ def _choices(driver: dict[str, Any]) -> list[dict[str, Any]] | None:
 def looks_like_bundle(driver: dict[str, Any]) -> bool:
     """Cheap test on driver summary data (links only); confirm with is_bundle_driver()."""
     developer = driver.get("developer")
-    urls = [driver.get("home_page"), developer.get("url") if isinstance(developer, dict) else None]
+    urls = [
+        driver.get("home_page"),
+        developer.get("url") if isinstance(developer, dict) else None,
+    ]
     return any(isinstance(url, str) and _BUNDLE_URL.match(url) for url in urls)
 
 
 def is_bundle_driver(driver: dict[str, Any]) -> bool:
     """A driver built by the bundle builder (needs the full driver data with setup_data_schema)."""
-    return isinstance(driver, dict) and looks_like_bundle(driver) and _choices(driver) is not None
+    return (
+        isinstance(driver, dict)
+        and looks_like_bundle(driver)
+        and _choices(driver) is not None
+    )
 
 
 def parse_child_line(rest: str) -> dict[str, str]:
@@ -100,7 +109,11 @@ def parse_child_line(rest: str) -> dict[str, str]:
     if match:
         developer = match.group(1).strip()
         text = text[: match.start()].strip()
-    return {"version": text.split()[0] if text else "", "developer": developer, "repository": repository}
+    return {
+        "version": text.split()[0] if text else "",
+        "developer": developer,
+        "repository": repository,
+    }
 
 
 def bundle_children(driver: dict[str, Any]) -> list[dict[str, str]]:
@@ -116,8 +129,14 @@ def bundle_children(driver: dict[str, Any]) -> list[dict[str, str]]:
         if not isinstance(key, str) or key.startswith("__migrate"):
             continue
         name = _text(item.get("label")) or key
-        line = next((ln for ln in lines if ln == name or ln.startswith(name + " ")), None)
-        parsed = parse_child_line(line[len(name):]) if line else {"version": "", "developer": "", "repository": ""}
+        line = next(
+            (ln for ln in lines if ln == name or ln.startswith(name + " ")), None
+        )
+        parsed = (
+            parse_child_line(line[len(name) :])
+            if line
+            else {"version": "", "developer": "", "repository": ""}
+        )
         children.append({"key": key, "name": name, **parsed})
     return children
 
@@ -135,16 +154,24 @@ class BundleClient:
         self.base_url = base_url.rstrip("/")
         self._headers = {"User-Agent": "uc-intg-manager", "Accept": "application/json"}
 
-    def _session(self, timeout: aiohttp.ClientTimeout = REQUEST_TIMEOUT) -> aiohttp.ClientSession:
+    def _session(
+        self, timeout: aiohttp.ClientTimeout = REQUEST_TIMEOUT
+    ) -> aiohttp.ClientSession:
         ssl_context = ssl.create_default_context(cafile=certifi.where())
         return aiohttp.ClientSession(
-            headers=self._headers, timeout=timeout, connector=aiohttp.TCPConnector(ssl=ssl_context)
+            headers=self._headers,
+            timeout=timeout,
+            connector=aiohttp.TCPConnector(ssl=ssl_context),
         )
 
-    async def _post(self, path: str, body: dict[str, Any], *, ok: tuple[int, ...] = (200,)) -> tuple[int, dict]:
+    async def _post(
+        self, path: str, body: dict[str, Any], *, ok: tuple[int, ...] = (200,)
+    ) -> tuple[int, dict]:
         async with self._session() as session:
             try:
-                async with session.post(f"{self.base_url}{path}", json=body) as response:
+                async with session.post(
+                    f"{self.base_url}{path}", json=body
+                ) as response:
                     data = await response.json(content_type=None)
                     if response.status not in ok:
                         raise BundleError(_error_message(data, response.status))
@@ -154,21 +181,29 @@ class BundleClient:
 
     async def check(self, driver: dict[str, Any]) -> dict[str, Any]:
         """Which bundled integrations have a newer release (see module docstring)."""
-        return (await self._post("/api/bundle/check", {"driver": _driver_payload(driver)}))[1]
+        return (
+            await self._post("/api/bundle/check", {"driver": _driver_payload(driver)})
+        )[1]
 
-    async def start_update(self, driver: dict[str, Any], *, force: bool = False) -> dict[str, Any]:
+    async def start_update(
+        self, driver: dict[str, Any], *, force: bool = False
+    ) -> dict[str, Any]:
         """Start rebuilding the bundle; returns the plan with ``job``."""
         body = {"driver": _driver_payload(driver), **({"force": True} if force else {})}
         return (await self._post("/api/bundle/update", body))[1]
 
-    async def wait_for_build(self, job: str, *, timeout: float = BUILD_TIMEOUT) -> dict[str, Any]:
+    async def wait_for_build(
+        self, job: str, *, timeout: float = BUILD_TIMEOUT
+    ) -> dict[str, Any]:
         """Poll the build until it's done; raises BundleError when it fails."""
         deadline = time.monotonic() + timeout
         errors = 0
         async with self._session() as session:
             while True:
                 try:
-                    async with session.get(f"{self.base_url}/api/jobs/{job}") as response:
+                    async with session.get(
+                        f"{self.base_url}/api/jobs/{job}"
+                    ) as response:
                         data = await response.json(content_type=None)
                         if response.status != 200:
                             raise BundleError(_error_message(data, response.status))
@@ -176,7 +211,9 @@ class BundleClient:
                 except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as error:
                     errors += 1
                     if errors >= 5:
-                        raise BundleError(f"Lost contact with {self.base_url}: {error}") from error
+                        raise BundleError(
+                            f"Lost contact with {self.base_url}: {error}"
+                        ) from error
                     data = {}
                 state = data.get("state")
                 if state == "done":
@@ -192,7 +229,8 @@ class BundleClient:
         async with self._session(DOWNLOAD_TIMEOUT) as session:
             try:
                 async with session.get(
-                    f"{self.base_url}/api/jobs/{job}/download", headers={"Accept": "application/gzip"}
+                    f"{self.base_url}/api/jobs/{job}/download",
+                    headers={"Accept": "application/gzip"},
                 ) as response:
                     if response.status != 200:
                         data = await response.json(content_type=None)
@@ -210,7 +248,9 @@ class BundleClient:
             except (aiohttp.ClientError, asyncio.TimeoutError) as error:
                 raise BundleError(f"Couldn't download the bundle: {error}") from error
 
-    async def build_update(self, driver: dict[str, Any], *, force: bool = False) -> tuple[dict, DownloadedArchive]:
+    async def build_update(
+        self, driver: dict[str, Any], *, force: bool = False
+    ) -> tuple[dict, DownloadedArchive]:
         """Rebuild the bundle with the latest releases and download it: (plan, archive)."""
         plan = await self.start_update(driver, force=force)
         job = plan.get("job")
@@ -225,7 +265,15 @@ class BundleClient:
 
 def _driver_payload(driver: dict[str, Any]) -> dict[str, Any]:
     """Only the fields the bundle site reads (no tokens or other Remote data)."""
-    keys = ("driver_id", "name", "version", "description", "developer", "home_page", "setup_data_schema")
+    keys = (
+        "driver_id",
+        "name",
+        "version",
+        "description",
+        "developer",
+        "home_page",
+        "setup_data_schema",
+    )
     return {key: driver[key] for key in keys if key in driver}
 
 

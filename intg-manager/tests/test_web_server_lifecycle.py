@@ -132,4 +132,3 @@ def test_exit_only_closes_clients_owned_by_that_server(server, monkeypatch):
 
     assert sessions[0].closed
     replacement.close.assert_not_awaited()
-

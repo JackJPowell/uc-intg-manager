@@ -15,8 +15,14 @@ import web_server as ws  # noqa: E402
 @pytest.fixture
 def updates(monkeypatch):
     state = SimpleNamespace(
-        bundled=True, stall=None, pause=None, phases=[], cancelled=[],
-        archives=[], installs=[], refreshes=[],
+        bundled=True,
+        stall=None,
+        pause=None,
+        phases=[],
+        cancelled=[],
+        archives=[],
+        installs=[],
+        refreshes=[],
     )
 
     async def checkpoint(phase):
@@ -60,10 +66,14 @@ def updates(monkeypatch):
 
     def integration(driver_id):
         return ws.IntegrationInfo(
-            instance_id=f"{driver_id}.main", driver_id=driver_id,
-            name=driver_id, version="1.0.0", custom=True,
+            instance_id=f"{driver_id}.main",
+            driver_id=driver_id,
+            name=driver_id,
+            version="1.0.0",
+            custom=True,
             home_page=f"https://github.com/example/{driver_id}",
-            update_available=True, can_update=True,
+            update_available=True,
+            can_update=True,
             bundle_driver={"driver_id": driver_id} if state.bundled else None,
         )
 
@@ -90,18 +100,32 @@ def updates(monkeypatch):
     monkeypatch.setattr(ws, "_inplace_upgrade_available", lambda _rid: True)
     monkeypatch.setattr(ws, "is_remote_online", lambda _rid: True)
     monkeypatch.setattr(ws, "load_registry", lambda: [])
-    monkeypatch.setattr(ws.Settings, "load", lambda **kwargs: SimpleNamespace(auto_update=True))
-    monkeypatch.setattr(ws, "_github_client", SimpleNamespace(download_release_asset=download))
+    monkeypatch.setattr(
+        ws.Settings, "load", lambda **kwargs: SimpleNamespace(auto_update=True)
+    )
+    monkeypatch.setattr(
+        ws, "_github_client", SimpleNamespace(download_release_asset=download)
+    )
     monkeypatch.setattr(ws._bundle_client, "build_update", build_update)
     return state
 
 
 @pytest.mark.parametrize("automatic", [False, True], ids=["manual", "automatic"])
-@pytest.mark.parametrize("bundled,phase", [
-    (False, "lookup"), (False, "download"), (False, "install"),
-    (True, "lookup"), (True, "build"), (True, "download"), (True, "install"),
-])
-def test_update_timeout_cancels_work_and_releases_lock(updates, caplog, automatic, bundled, phase):
+@pytest.mark.parametrize(
+    "bundled,phase",
+    [
+        (False, "lookup"),
+        (False, "download"),
+        (False, "install"),
+        (True, "lookup"),
+        (True, "build"),
+        (True, "download"),
+        (True, "install"),
+    ],
+)
+def test_update_timeout_cancels_work_and_releases_lock(
+    updates, caplog, automatic, bundled, phase
+):
     updates.bundled = bundled
     updates.stall = phase
 
@@ -112,7 +136,9 @@ def test_update_timeout_cancels_work_and_releases_lock(updates, caplog, automati
             async with ws.app.test_request_context("/", method="POST"):
                 response, status = await ws.update_integration_inplace("first")
                 assert status == 504
-                assert (await response.get_json())["error"]["code"] == "operation_timeout"
+                assert (await response.get_json())["error"][
+                    "code"
+                ] == "operation_timeout"
 
         # The timed-out operation no longer blocks the next mutation.
         async with ws.app.test_request_context("/"):

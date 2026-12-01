@@ -351,10 +351,7 @@ def test_prerelease_images_do_not_move_the_latest_tag():
     metadata = (ROOT / "dev" / "release-metadata.sh").read_text(encoding="utf-8")
     assert 'if [[ "${VERSION%%+*}" == *-* ]]; then' in metadata
     assert "prerelease: ${{ needs.build.outputs.prerelease }}" in workflow
-    assert (
-        "type=raw,value=latest,enable=${{ env.IS_PRERELEASE != 'true' }}"
-        in workflow
-    )
+    assert "type=raw,value=latest,enable=${{ env.IS_PRERELEASE != 'true' }}" in workflow
 
 
 def test_self_update_keeps_the_stable_driver_identity_and_reconnects_the_spa():

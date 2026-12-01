@@ -157,7 +157,9 @@ async def backup_integration(
         await asyncio.sleep(API_DELAY)
 
         # Step 2: Get the setup page with choices
-        setup_response: dict[str, Any] | None = await client.get_integration_setup(driver_id)
+        setup_response: dict[str, Any] | None = await client.get_integration_setup(
+            driver_id
+        )
         if not setup_response:
             _LOG.error("No response from get_setup for %s", driver_id)
             return None

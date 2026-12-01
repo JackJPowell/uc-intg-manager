@@ -47,6 +47,7 @@ from const import (
     UIPreferences,
 )
 from data_migration import migrate as migrate_v1_to_v2
+from integration_status import invalidate_integration_status, set_integration_status
 from log_handler import get_log_entries, get_log_handler
 from notification_manager import (
     get_notification_manager as _nm_get_notification_manager,
@@ -319,6 +320,8 @@ def set_remote_online(remote_id: str, online: bool) -> None:
         caller,
     )
     _remote_online[remote_id] = online
+    if not online:
+        invalidate_integration_status(remote_id)
 
 
 def is_remote_online(remote_id: str | None) -> bool:
@@ -826,7 +829,9 @@ def _registry_item_for_driver(
 _bundle_driver_cache: dict[tuple[int, str, str], dict[str, Any] | None] = {}
 
 
-async def _bundle_driver_data(client: Remote, driver: dict[str, Any]) -> dict[str, Any] | None:
+async def _bundle_driver_data(
+    client: Remote, driver: dict[str, Any]
+) -> dict[str, Any] | None:
     """The full driver data of an integration bundle (bundle.unfolded.tools), None for other drivers.
 
     GET /intg/drivers only returns driver summaries (no links, description or setup page), so a
@@ -962,11 +967,20 @@ def _bundle_child_registry_item(
 
     def repo(url: Any) -> str:
         return (
-            str(url or "").strip().lower().replace("http://", "https://").removesuffix(".git").rstrip("/")
+            str(url or "")
+            .strip()
+            .lower()
+            .replace("http://", "https://")
+            .removesuffix(".git")
+            .rstrip("/")
         )
 
     if child.get("repository"):
-        matches = [item for item in registry if repo(item.get("repository")) == repo(child["repository"])]
+        matches = [
+            item
+            for item in registry
+            if repo(item.get("repository")) == repo(child["repository"])
+        ]
         if len(matches) == 1:
             return matches[0]
     key = _canonical_integration_id(str(child.get("key", "")))
@@ -1485,7 +1499,9 @@ async def _run_automatic_updates(remote_id: str) -> None:
                 if not await _automatic_update_is_safe(remote_id):
                     return
                 try:
-                    if not await _apply_automatic_inplace_update(integration, remote_id):
+                    if not await _apply_automatic_inplace_update(
+                        integration, remote_id
+                    ):
                         return
                     _LOG.info(
                         "[%s] Automatically updated %s",
@@ -1535,6 +1551,8 @@ async def _get_installed_integrations(
 
     client = _remote_clients.get(remote_id) if remote_id else None
     if not client:
+        if remote_id:
+            invalidate_integration_status(remote_id)
         return []
 
     # Load registry to check for supports_backup and metadata mappings.
@@ -1543,11 +1561,13 @@ async def _get_installed_integrations(
     integrations = []
     configured_driver_ids = set()
 
+    complete_scan = True
     # First, get all configured instances
     try:
         instances = await client.api.get_integrations()
     except UnfurledError as e:
         _LOG.error("Failed to get integrations: %s", e)
+        complete_scan = False
         instances = []
 
     # Build set of configured driver IDs
@@ -1559,6 +1579,7 @@ async def _get_installed_integrations(
         drivers = await client.api.get_drivers()
     except UnfurledError as e:
         _LOG.error("Failed to get drivers: %s", e)
+        complete_scan = False
         drivers = []
 
     # Build driver lookup
@@ -1768,6 +1789,19 @@ async def _get_installed_integrations(
 
         integrations.append(info)
 
+    if remote_id:
+        if complete_scan:
+            set_integration_status(
+                remote_id,
+                updates=sum(bool(item.update_available) for item in integrations),
+                errors=sum(
+                    "ERROR" in (item.state or "").upper()
+                    or (item.state or "").upper() == "DISCONNECTED"
+                    for item in integrations
+                ),
+            )
+        else:
+            invalidate_integration_status(remote_id)
     return integrations
 
 
@@ -1795,7 +1829,9 @@ async def _get_available_integrations(
     installed_drivers = {}  # driver_id -> (driver_type, version)
     configured_driver_ids = {}  # driver_id -> instance_id
     driver_names: dict[str, list[tuple[str, str, str]]] = {}
-    bundled_in: dict[str, str] = {}  # registry id -> name of the installed bundle containing it
+    bundled_in: dict[
+        str, str
+    ] = {}  # registry id -> name of the installed bundle containing it
 
     if client:
         try:
@@ -1819,7 +1855,9 @@ async def _get_available_integrations(
                         bundle_driver.get("name"), driver_id, remote_id=remote_id
                     )
                     for child in bundle_children(bundle_driver):
-                        if registry_id := _bundle_child_registry_item(registry, child).get("id"):
+                        if registry_id := _bundle_child_registry_item(
+                            registry, child
+                        ).get("id"):
                             bundled_in.setdefault(registry_id, bundle_name)
         except UnfurledError:
             pass
@@ -2540,7 +2578,9 @@ async def update_integration_inplace(driver_id: str):
                 )
 
             if not integration:
-                return jsonify({"status": "error", "message": "Integration not found"}), 404
+                return jsonify(
+                    {"status": "error", "message": "Integration not found"}
+                ), 404
 
             if integration.official:
                 return jsonify(
@@ -2557,11 +2597,15 @@ async def update_integration_inplace(driver_id: str):
                         "Integration bundles are rebuilt with the latest release of each integration",
                         400,
                     )
-                _LOG.info("Updating bundle %s through %s", integration.driver_id, BUNDLE_SITE)
+                _LOG.info(
+                    "Updating bundle %s through %s", integration.driver_id, BUNDLE_SITE
+                )
                 try:
                     await _install_bundle_update(integration, client)
                 except BundleError as error:
-                    _LOG.error("Bundle update of %s failed: %s", integration.driver_id, error)
+                    _LOG.error(
+                        "Bundle update of %s failed: %s", integration.driver_id, error
+                    )
                     return _api_error("update_failed", str(error), 502)
                 return await _updated_integration_response(integration, remote_id)
 
@@ -2592,7 +2636,9 @@ async def update_integration_inplace(driver_id: str):
                 ),
                 None,
             )
-            asset_pattern = registry_entry.get("asset_pattern") if registry_entry else None
+            asset_pattern = (
+                registry_entry.get("asset_pattern") if registry_entry else None
+            )
 
             # The release picker filters versions below this boundary, but an exact
             # tag can also be submitted manually. Enforce the same rule here.
@@ -2621,14 +2667,19 @@ async def update_integration_inplace(driver_id: str):
                     owner, repo, asset_pattern=asset_pattern, version=version
                 )
             else:
-                _LOG.info("In-place updating %s to latest version", integration.driver_id)
+                _LOG.info(
+                    "In-place updating %s to latest version", integration.driver_id
+                )
                 download_result = await _github_client.download_release_asset(
                     owner, repo, asset_pattern=asset_pattern
                 )
 
             if not download_result:
                 return jsonify(
-                    {"status": "error", "message": f"No release found for {owner}/{repo}"}
+                    {
+                        "status": "error",
+                        "message": f"No release found for {owner}/{repo}",
+                    }
                 ), 404
 
             with download_result as archive:
@@ -2638,7 +2689,9 @@ async def update_integration_inplace(driver_id: str):
                     archive.size,
                 )
                 await archive.install(client.api, update=True)
-            _LOG.info("In-place update of %s completed successfully", integration.driver_id)
+            _LOG.info(
+                "In-place update of %s completed successfully", integration.driver_id
+            )
             return await _updated_integration_response(integration, remote_id)
 
     except TimeoutError:
@@ -4414,10 +4467,16 @@ async def _remove_activity_entity(*, only_unused: bool):
     client = _get_active_remote_client()
     if not client or not is_remote_online(remote_id):
         return _api_error("remote_offline", "The active Remote is offline", 503)
-    operation = "remove unused activity entity" if only_unused else "remove orphaned activity entity"
+    operation = (
+        "remove unused activity entity"
+        if only_unused
+        else "remove orphaned activity entity"
+    )
     if await _try_acquire_operation_lock(operation, remote_id):
         return _api_error(
-            "operation_in_progress", "Another operation is already in progress on this Remote.", 409
+            "operation_in_progress",
+            "Another operation is already in progress on this Remote.",
+            409,
         )
     try:
         activity_id, entity_id = data["activityId"], data["entityId"]
@@ -4427,12 +4486,14 @@ async def _remove_activity_entity(*, only_unused: bool):
             current = await client.api.get_activity(activity_id)
             included = current["options"]["included_entities"]
             if not any(
-                entity.get("entity_id") == entity_id and entity.get("available") is False
+                entity.get("entity_id") == entity_id
+                and entity.get("available") is False
                 for entity in included
             ):
                 return _api_error(
                     "entity_not_orphaned",
-                    "The entity is no longer missing. Rescan the activity before removing it.", 409
+                    "The entity is no longer missing. Rescan the activity before removing it.",
+                    409,
                 )
         # Unused cleanup always rechecks usage; orphan cleanup also removes
         # broken references through unfurled's explicit forced-removal option.
@@ -4445,16 +4506,25 @@ async def _remove_activity_entity(*, only_unused: bool):
             return _api_error(
                 "entity_in_use" if only_unused else "entity_removal_incomplete",
                 "The entity was not removed. It may now be in use; rescan the activity."
-                if only_unused else "The missing entity was not removed. Rescan the activity.", 409
+                if only_unused
+                else "The missing entity was not removed. Rescan the activity.",
+                409,
             )
         return jsonify(
-            {"data": {"activityId": activity_id, "entityId": entity_id, "removed": True}}
+            {
+                "data": {
+                    "activityId": activity_id,
+                    "entityId": entity_id,
+                    "removed": True,
+                }
+            }
         )
     except Exception as error:
         _LOG.exception("Failed to remove activity entity: %s", error)
         return _api_error(
             "entity_removal_failed",
-            "Removal could not be verified. Rescan the activity before retrying.", 502
+            "Removal could not be verified. Rescan the activity before retrying.",
+            502,
         )
     finally:
         await _release_operation_lock(remote_id, operation)
@@ -5171,6 +5241,7 @@ class WebServer:
             # Triggers error-state notifications automatically via _get_installed_integrations
             await _get_installed_integrations(remote_id)
         except Exception as e:
+            invalidate_integration_status(remote_id)
             _LOG.warning(
                 "[%s] Failed to check integration error states: %s", remote_id, e
             )

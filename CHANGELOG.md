@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 3.4.0 - 2026-12-01
 
+### Added
+
+- **Integration Manager webview entity** — Open the Remote-optimized manager directly from a profile page or activity, with native button defaults and device-state events. Docker installs can override its URL with `UC_INTG_MANAGER_WEBVIEW_URL`.
+- **Status sensors** — Add “Updates available” and “Integrations with errors” counts for each configured Remote. Counts refresh through the existing background checks without opening the manager; error counts include disconnected integrations, and failed reads make the sensors unavailable.
+
 ### Changed
 
 - Build device packages natively on Linux ARM64 with Python 3.14 and uv, using a glibc 2.35 baseline for glibc 2.38 devices.

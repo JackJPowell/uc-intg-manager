@@ -24,6 +24,7 @@ from const import (
     RemoteConfig,
     Settings,
 )
+from integration_status import invalidate_integration_status
 from notification_manager import get_notification_manager as _get_nm
 from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, PollingDevice
 from unfurled.api import CoreAPI
@@ -553,9 +554,14 @@ class IntegrationManagerDevice(PollingDevice):
 
             # Web server health check - verify server is actually accessible when it should be running
             await self._check_web_server_health()
+            if not web_server or not web_server.is_running:
+                invalidate_integration_status(self.identifier)
 
         except RemoteAPIError as e:
+            invalidate_integration_status(self.identifier)
             _LOG.warning("[%s] Failed to poll power status: %s", self.log_id, e)
+        finally:
+            self.push_update()
 
     async def _on_docked(self) -> None:
         """Handle remote being docked/charging - start web server if owner."""
