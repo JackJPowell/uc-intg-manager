@@ -18,3 +18,20 @@ dist-manager
 artifacts
 *.tar.gz
 .DS_Store
+
+# Credentials, caches and local build output
+.aws
+.codex
+.agents
+.env
+.env.*
+**/.env
+**/.env.*
+**/__pycache__
+.mypy_cache
+.coverage*
+htmlcov
+build
+*.egg-info
+.ruby-lsp
+.vscode

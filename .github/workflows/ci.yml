@@ -13,6 +13,10 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   validate:
     name: Validate Python and UI
@@ -23,10 +27,16 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+
       - name: Set up uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
+          version: "0.13.10"
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -42,7 +52,7 @@ jobs:
           npm --prefix ui run build
 
       - name: Run Python tests
-        run: uv run --frozen --group dev pytest intg-manager/tests -q
+        run: uv run --locked --group dev pytest intg-manager/tests -q
 
       - name: Type-check Python
-        run: uv run --frozen --group dev mypy intg-manager
+        run: uv run --locked --group dev mypy intg-manager

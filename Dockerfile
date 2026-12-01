@@ -6,15 +6,21 @@ RUN npm ci
 COPY ui/ ./
 RUN npm run build
 
-FROM python:3.11-slim-bullseye
+FROM python:3.14-slim-bookworm
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /uvx /usr/local/bin/
+
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_PYTHON_DOWNLOADS=never \
+    PATH="/opt/venv/bin:$PATH"
 
 WORKDIR /app
 
-COPY ./requirements.txt requirements.txt
-RUN pip3 install --no-cache-dir --upgrade -r requirements.txt
+COPY pyproject.toml uv.lock .python-version ./
+RUN uv sync --locked --no-dev --no-install-project
 RUN mkdir /config
 
-ADD . .
+COPY . .
 COPY --from=ui-build /build/intg-manager/static/app ./intg-manager/static/app
 
 # Network configuration

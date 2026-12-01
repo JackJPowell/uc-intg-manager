@@ -291,8 +291,9 @@ when IM's web server starts again.
 
 ### Prerequisites
 
-- Python 3.11 or later
-- pip or uv package manager
+- Python 3.14 for development and builds (the application minimum remains 3.11)
+- [uv](https://docs.astral.sh/uv/getting-started/installation/)
+- Node.js 22 and npm for the React UI
 
 ### Local Development Setup
 
@@ -303,36 +304,32 @@ git clone https://github.com/JackJPowell/uc-intg-manager.git
 cd uc-intg-manager
 ```
 
-Create and activate a virtual environment:
+Install the locked development environment and build the UI:
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\\Scripts\\activate
-```
-
-or using uv
-
-```bash
-uv venv
-source .venv/bin/activate  # On Windows: .venv\\Scripts\\activate
-```
-
-Install dependencies:
-
-```bash
-pip install -r requirements.txt
-```
-or using uv
-
-```bash
-uv pip install -r requirements.txt
+uv sync --locked
+npm --prefix ui ci
+npm --prefix ui run build
 ```
 
 Run the driver:
 
 ```bash
-python -m intg-manager\driver.py
+uv run --locked python intg-manager/driver.py
 ```
+
+Use `uv run --locked` for development tools. Add runtime dependencies with
+`uv add LIBRARY` and development tools with `uv add --dev TOOL`; commit both
+`pyproject.toml` and `uv.lock`. Packaging tools belong in the `build` group
+(`uv add --group build TOOL`). Dependency declarations live only in `pyproject.toml`.
+
+The development container uses `docker compose -f dev/docker-compose.yml up --build`.
+Rebuild after dependency changes. Its Python environment lives at `/opt/venv`, so
+the `/app` source bind mount keeps dependencies available and nodemon reloads Python
+changes. Build the UI locally before starting this container.
+
+When changing the build Python version, update `.python-version` and both Docker
+base images together. See [release and validation instructions](docs/releases.md).
 
 Access the web interface at `http://localhost:9999`
 

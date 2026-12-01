@@ -244,8 +244,8 @@ def test_release_workflow_builds_only_the_manager_and_packages_its_icon():
     assert "intg-${INTG_NAME}/templates:templates" not in workflow
     assert "\n  docker:\n" in workflow
     assert "npm --prefix ui run build" in workflow
-    assert "uv run --frozen --group dev pytest intg-manager/tests -q" in workflow
-    assert "uv export --frozen --no-dev" in workflow
+    assert "uv run --locked --group dev pytest intg-manager/tests -q" in workflow
+    assert "uv run --locked --no-dev --group build pyinstaller" in workflow
     assert "-resize 90x90" in workflow
 
 
@@ -348,10 +348,11 @@ def test_prerelease_images_do_not_move_the_latest_tag():
     workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text(
         encoding="utf-8"
     )
-    assert 'if [[ "$VERSION" == *-* ]]; then' in workflow
+    metadata = (ROOT / "dev" / "release-metadata.sh").read_text(encoding="utf-8")
+    assert 'if [[ "${VERSION%%+*}" == *-* ]]; then' in metadata
     assert "prerelease: ${{ needs.build.outputs.prerelease }}" in workflow
     assert (
-        "type=raw,value=latest,enable=${{ needs.build.outputs.prerelease != 'true' }}"
+        "type=raw,value=latest,enable=${{ env.IS_PRERELEASE != 'true' }}"
         in workflow
     )
 
