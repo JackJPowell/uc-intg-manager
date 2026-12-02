@@ -1,4 +1,4 @@
 #!/bin/bash
 set -euo pipefail
 cd /app
-exec python3 -u intg-manager/driver.py "$@"
+exec /opt/venv/bin/python -u intg-manager/driver.py "$@"

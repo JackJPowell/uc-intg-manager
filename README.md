@@ -226,6 +226,18 @@ services:
     restart: unless-stopped
 ```
 
+#### Upgrading existing containers
+
+Python dependencies are installed in `/opt/venv`. If an upgrade fails with `ModuleNotFoundError: No module named 'ucapi'`, check whether your container manager preserved an old `PATH` or custom startup command that selects the system Python. Recreate the container using the image's default environment and command, keeping the `/config` volume. Container recreation should preserve your stored configuration.
+
+For the affected 3.4.0 image, you can override the command in Compose to select the installed environment explicitly:
+
+```yaml
+command: ["/opt/venv/bin/python", "-u", "intg-manager/driver.py"]
+```
+
+New image builds use this interpreter explicitly and verify core dependency imports at build time. Remove any persisted custom command that still invokes a different interpreter.
+
 #### Environment Variables
 
 | Variable | Description | Default | Required |

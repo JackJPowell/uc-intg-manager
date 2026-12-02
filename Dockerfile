@@ -17,7 +17,8 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
 WORKDIR /app
 
 COPY pyproject.toml uv.lock .python-version ./
-RUN uv sync --locked --no-dev --no-install-project
+RUN uv sync --locked --no-dev --no-install-project \
+    && /opt/venv/bin/python -c "import ucapi, ucapi_framework, unfurled"
 RUN mkdir /config
 
 COPY . .
@@ -34,4 +35,4 @@ ENV UC_CONFIG_HOME="/config"
 
 LABEL org.opencontainers.image.source="https://github.com/JackJPowell/uc-intg-manager"
 
-CMD ["python3", "-u", "intg-manager/driver.py"]
+CMD ["/opt/venv/bin/python", "-u", "intg-manager/driver.py"]

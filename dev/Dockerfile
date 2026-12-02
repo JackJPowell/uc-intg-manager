@@ -12,9 +12,10 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends npm && npm install -g nodemon && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml uv.lock .python-version ./
-RUN uv sync --locked --no-install-project
+RUN uv sync --locked --no-install-project \
+    && /opt/venv/bin/python -c "import ucapi, ucapi_framework, unfurled"
 
 COPY . .
 
 # TODO: Update the path if you rename the intg-manager folder
-CMD ["python3", "-u", "intg-manager/driver.py"]
+CMD ["/opt/venv/bin/python", "-u", "intg-manager/driver.py"]
