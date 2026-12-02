@@ -6,7 +6,7 @@
     "en": "Integration Manager",
     "de": "Integrations-Manager"
   },
-  "icon": "custom:intg-manager.png",
+  "icon": "custom:intg-manager-icon.png",
   "description": {
     "en": "Manage your custom integrations with a web interface. View installed integrations, check for updates, and discover new integrations.",
     "de": "Verwalten Sie Ihre benutzerdefinierten Integrationen über eine Weboberfläche. Zeigen Sie installierte Integrationen an, suchen Sie nach Updates und entdecken Sie neue Integrationen."
