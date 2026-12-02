@@ -4,6 +4,7 @@ import ast
 import json
 from pathlib import Path
 import re
+import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -234,19 +235,44 @@ def test_bootstrapper_and_legacy_reinstall_paths_are_removed():
     assert not (ROOT / "dev" / "build-install-bootstrapper.sh").exists()
 
 
-def test_release_workflow_builds_only_the_manager_and_packages_its_icon():
+def test_shared_build_workflow_is_pinned_and_configures_manager_checks():
     workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text(
         encoding="utf-8"
     )
-    assert "intg-bootstrapper" not in workflow
-    assert "intg-manager/static/img/intg-manager.png" in workflow
-    assert "artifacts/intg-manager.png" in workflow
-    assert "intg-${INTG_NAME}/templates:templates" not in workflow
-    assert "\n  docker:\n" in workflow
-    assert "npm --prefix ui run build" in workflow
-    assert "uv run --locked --group dev pytest intg-manager/tests -q" in workflow
-    assert "uv run --locked --no-dev --group build pyinstaller" in workflow
-    assert "-resize 90x90" in workflow
+    # Build commands and release policy belong to the shared workflow's tests.
+    # This repository owns the pinned caller and its integration-specific inputs.
+    assert re.search(
+        r"^\s+uses: JackJPowell/uc-intg-build/\.github/workflows/build\.yml@[0-9a-f]{40}(?:\s+#.*)?$",
+        workflow,
+        re.MULTILINE,
+    )
+    assert "integration-name: manager" in workflow
+    assert "entrypoint: intg-manager/driver.py" in workflow
+    assert "build-frontend: true" in workflow
+    assert "frontend-directory: ui" in workflow
+    assert re.search(r'^\s+run-tests: [\'"]?true[\'"]?$', workflow, re.MULTILINE)
+
+
+def test_shared_build_config_packages_the_spa_and_manifest_icon():
+    config = tomllib.loads((ROOT / ".uc-build.toml").read_text(encoding="utf-8"))
+    manifest = json.loads((ROOT / "driver.json").read_text(encoding="utf-8"))
+    packaging = config["packaging"]
+    spa_path = SPA_ENTRY.relative_to(ROOT).as_posix()
+    icon = manifest["icon"].removeprefix("custom:")
+
+    assert "--strip" in packaging["pyinstaller-args"]
+    assert {"zeroconf", "quart", "hypercorn"} <= set(packaging["collect-all"])
+    assert packaging["data"]["intg-manager/static"] == "static"
+    assert spa_path in config["frontend"]["assets"]
+    assert "bin/_internal/" + spa_path.removeprefix("intg-manager/") in packaging["required-resources"]
+    assert icon in packaging["required-resources"]
+    icon_sources = [source for source, target in packaging["resources"].items() if target == icon]
+    assert len(icon_sources) == 1
+    assert (ROOT / icon_sources[0]).is_file()
+    assert config["frontend"]["type-script"] == "typecheck"
+    assert config["frontend"]["build-script"] == "build"
+    assert config["ci"]["test-group"] == "dev"
+    assert "intg-manager/tests" in config["ci"]["test-args"]
 
 
 def test_diagnostics_uses_unfurled_helpers():
@@ -344,23 +370,10 @@ def test_inplace_update_clears_stale_release_data_before_the_spa_refetches():
     )
 
 
-def test_prerelease_images_do_not_move_the_latest_tag():
-    workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text(
-        encoding="utf-8"
-    )
-    metadata = (ROOT / "dev" / "release-metadata.sh").read_text(encoding="utf-8")
-    assert 'if [[ "${VERSION%%+*}" == *-* ]]; then' in metadata
-    assert "prerelease: ${{ needs.build.outputs.prerelease }}" in workflow
-    assert "type=raw,value=latest,enable=${{ env.IS_PRERELEASE != 'true' }}" in workflow
-
-
 def test_self_update_keeps_the_stable_driver_identity_and_reconnects_the_spa():
     driver = json.loads((ROOT / "driver.json").read_text(encoding="utf-8"))
     driver_source = (ROOT / "intg-manager" / "driver.py").read_text(encoding="utf-8")
     hook = (ROOT / "git-hooks" / "pre-push").read_text(encoding="utf-8")
-    workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text(
-        encoding="utf-8"
-    )
     server = SERVER.read_text(encoding="utf-8")
     api = (ROOT / "ui" / "src" / "lib" / "api.ts").read_text(encoding="utf-8")
     collection = (
@@ -370,7 +383,6 @@ def test_self_update_keeps_the_stable_driver_identity_and_reconnects_the_spa():
     assert driver["driver_id"] == "intg_manager_driver"
     assert f'driver_id="{driver["driver_id"]}"' in driver_source
     assert '"_dev"' in hook
-    assert '"_dev"' in workflow
     assert '"selfUpdate": management == "self_managed"' in server
     assert "'/self-update/inplace'" in api
     assert "api.managerHealth() === 'OK'" in collection

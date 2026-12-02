@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   build:
-    uses: JackJPowell/uc-intg-build/.github/workflows/build.yml@65c08c32bff034b52e335ca33a847905a22b0712
+    uses: JackJPowell/uc-intg-build/.github/workflows/build.yml@19ea97bc5b46ca5491d94b48399f664ea0ff7cec
     permissions:
       contents: write
       actions: read
