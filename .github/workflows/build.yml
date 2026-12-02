@@ -1,233 +1,25 @@
-# Build the driver and Docker image, then publish a GitHub release.
-name: "Build & Release"
+name: Integration Manager build
 
-# Release jobs must never race to publish the same tag or manually requested
-# version.  Do not cancel an active release: a partially published artifact or
-# container image is harder to recover from than a queued release.
-concurrency:
-  group: release-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
-
-"on":
-  push:
-    tags:
-      - "v*"
+on:
   workflow_dispatch:
-    inputs:
-      version:
-        description: "Version to release (e.g. 0.2.0, without v prefix)"
-        required: true
-        type: string
-
-env:
-  INTG_NAME: manager
-
-defaults:
-  run:
-    shell: bash
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build:
-    name: Build Release
-    # glibc 2.35 baseline for devices running glibc 2.38.
-    runs-on: ubuntu-22.04-arm
-    #Save version to env output variable to be able to use it in the following release job as a tag
-    outputs:
-      version: ${{ steps.get-version-and-id.outputs.VERSION }}
-      driver_id: ${{ steps.get-version-and-id.outputs.DRIVER_ID }}
-      prerelease: ${{ steps.get-version-and-id.outputs.IS_PRERELEASE }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Get version and id
-        id: get-version-and-id
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          source dev/release-metadata.sh
-          resolve_release_metadata
-
-      - name: Verify stable driver identity
-        run: |
-          driver_id="$DRIVER_ID"
-          if [[ "$driver_id" == *"_dev"* ]]; then
-            echo "Release driver_id must not contain _dev: $driver_id"
-            exit 1
-          fi
-          if ! grep -Fq "driver_id=\"$driver_id\"" intg-manager/driver.py; then
-            echo "driver.json driver_id ($driver_id) does not match intg-manager/driver.py"
-            exit 1
-          fi
-
-      - name: Verify driver.json version for tag release
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          DRIVER_VERSION="$(jq -r .version driver.json)"
-          if [ "$VERSION" != "$DRIVER_VERSION" ]; then
-            echo "Version in driver.json ($DRIVER_VERSION) does not match release tag ($VERSION)."
-            exit 1
-          fi
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version-file: .python-version
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v10.4.0
-        with:
-          enable-cache: true
-          version: "0.13.10"
-
-      - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-
-      - name: Build and validate React UI
-        run: |
-          npm --prefix ui ci
-          npm --prefix ui run typecheck
-          npm --prefix ui run build
-
-      - name: Test Python project
-        run: uv run --locked --group dev pytest intg-manager/tests -q
-
-      - name: Build
-        run: |
-          uv run --locked --no-dev --group build pyinstaller \
-            --clean --onedir --strip --name "intg-${DRIVER_ID}" \
-            --collect-all zeroconf --collect-all quart --collect-all hypercorn \
-            --add-data "intg-${INTG_NAME}/static:static" "intg-${INTG_NAME}/driver.py"
-
-      - name: Prepare artifacts
-        run: |
-          mkdir -p artifacts/bin
-          cp -a "dist/intg-${DRIVER_ID}/." artifacts/bin/
-          mv "artifacts/bin/intg-${DRIVER_ID}" artifacts/bin/driver
-          cp driver.json artifacts/
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends imagemagick
-          convert intg-manager/static/img/intg-manager.png \
-            -resize 90x90 -strip artifacts/intg-manager.png
-          test "$(identify -format '%wx%h' artifacts/intg-manager.png)" = "90x90"
-          test "$(stat --format='%s' artifacts/intg-manager.png)" -lt 16384
-          test -x artifacts/bin/driver
-          ARTIFACT_NAME="uc-intg-manager-${VERSION}-aarch64"
-          echo "ARTIFACT_NAME=$ARTIFACT_NAME" >> "$GITHUB_ENV"
-          tar czf "${ARTIFACT_NAME}.tar.gz" -C artifacts .
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ env.ARTIFACT_NAME }}
-          path: ${{ env.ARTIFACT_NAME }}.tar.gz
-          if-no-files-found: error
-          retention-days: 3
-
-  docker:
-    name: Build and Push Docker Image
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Get version
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          source dev/release-metadata.sh
-          resolve_release_metadata
-
-      - name: Set up QEMU for multi-platform Docker builds
-        uses: docker/setup-qemu-action@v3
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract metadata
-        id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ghcr.io/${{ github.repository_owner }}/uc-intg-${{ env.INTG_NAME }}
-          tags: |
-            type=raw,value=v${{ env.VERSION }}
-            type=raw,value=latest,enable=${{ env.IS_PRERELEASE != 'true' }}
-
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-
-  release:
-    name: Create Release
-    runs-on: ubuntu-24.04
-    needs: [build, docker]
+    uses: JackJPowell/uc-intg-build/.github/workflows/build.yml@65c08c32bff034b52e335ca33a847905a22b0712
     permissions:
       contents: write
-
-    steps:
-      - name: Checkout (for CHANGELOG)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Extract release notes from CHANGELOG
-        run: |
-          # Extract the first versioned section, allowing an optional v prefix.
-          notes=$(awk '/^## v?[0-9]/{found++; if(found==1){next}} found==1 && /^## /{exit} found==1{print}' CHANGELOG.md | sed '/^[[:space:]]*$/d')
-          if [ -z "$notes" ]; then
-            notes="No release notes provided."
-          fi
-          # Write outside the workspace root so it is not wiped by artifact extraction
-          mkdir -p /tmp/release
-          echo "$notes" > /tmp/release/release_notes.md
-          echo "Release notes:"
-          cat /tmp/release/release_notes.md
-
-      - name: Download build artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: uc-intg-manager-${{ needs.build.outputs.version }}-aarch64
-          merge-multiple: true
-          path: release-assets
-
-      - name: Create hash file
-        working-directory: release-assets
-        env:
-          DRIVER_ID: ${{ needs.build.outputs.driver_id }}
-        # Preserve this project's plain sha256sum format, with archive basenames.
-        run: sha256sum -- *.tar.gz > "${DRIVER_ID}.hash"
-
-      - name: Create release
-        uses: ncipollo/release-action@v1
-        with:
-          artifacts: "release-assets/*.tar.gz,release-assets/${{needs.build.outputs.driver_id}}.hash"
-          draft: false
-          prerelease: ${{ needs.build.outputs.prerelease }}
-          bodyFile: /tmp/release/release_notes.md
-          artifactErrorsFailBuild: true
-          tag: v${{needs.build.outputs.version}}
+      actions: read
+      packages: write
+    with:
+      integration-name: manager
+      entrypoint: intg-manager/driver.py
+      build-frontend: true
+      frontend-directory: ui
+      node-version: "22"
+      run-tests: "true"
+      dry-run: true
+      publish-docker: "false"
