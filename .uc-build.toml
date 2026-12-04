@@ -13,7 +13,9 @@ required-resources = [
 "intg-manager/static/img/intg-manager-icon.png" = "intg-manager-icon.png"
 
 [ci]
-test-group = "dev"
+test-group = "test"
+lint-group = "lint"
+type-group = "typing"
 test-args = ["intg-manager/tests", "-q", "--cov", "--cov-report=xml"]
 
 [frontend]

@@ -11,6 +11,7 @@ from typing import Any
 
 import certifi
 import requests
+
 from const import MANAGER_DATA_FILE, SYSTEM_MESSAGES_FILE, SYSTEM_MESSAGES_URL
 
 _LOG = logging.getLogger(__name__)
@@ -39,7 +40,7 @@ class SystemMessage:
 class SystemMessagesService:
     """Service for managing system messages."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize the system messages service."""
         self._messages: list[SystemMessage] = []
         self._read_message_ids: set[str] = set()
@@ -66,9 +67,7 @@ class SystemMessagesService:
         try:
             with open(MANAGER_DATA_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                self._read_message_ids = set(
-                    data.get("shared", {}).get("read_message_ids", [])
-                )
+                self._read_message_ids = set(data.get("shared", {}).get("read_message_ids", []))
                 _LOG.debug("Loaded %d read message IDs", len(self._read_message_ids))
         except FileNotFoundError:
             _LOG.debug("Manager data file not found, no messages marked as read")

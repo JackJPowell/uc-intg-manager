@@ -4,11 +4,9 @@ import json
 import os
 import sys
 
-
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import data_migration  # noqa: E402
-
 
 # ---------------------------------------------------------------------------
 # migrate()
@@ -16,9 +14,7 @@ import data_migration  # noqa: E402
 
 
 def test_migrate_no_file_returns_false(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        data_migration, "MANAGER_DATA_FILE", str(tmp_path / "manager.json")
-    )
+    monkeypatch.setattr(data_migration, "MANAGER_DATA_FILE", str(tmp_path / "manager.json"))
     assert data_migration.migrate() is False
 
 
@@ -154,9 +150,7 @@ def test_migrate_initialises_registry_tracking_when_absent(tmp_path, monkeypatch
 
 
 def test_get_remote_id_no_config_file(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        data_migration, "MANAGER_DATA_FILE", str(tmp_path / "manager.json")
-    )
+    monkeypatch.setattr(data_migration, "MANAGER_DATA_FILE", str(tmp_path / "manager.json"))
     assert data_migration._get_remote_id_from_config() is None
 
 
@@ -172,9 +166,7 @@ def test_get_remote_id_reads_first_identifier(tmp_path, monkeypatch):
 def test_get_remote_id_multiple_remotes_returns_first(tmp_path, monkeypatch):
     mgr = tmp_path / "manager.json"
     config = tmp_path / "config.json"
-    config.write_text(
-        json.dumps([{"identifier": "first-remote"}, {"identifier": "second-remote"}])
-    )
+    config.write_text(json.dumps([{"identifier": "first-remote"}, {"identifier": "second-remote"}]))
     monkeypatch.setattr(data_migration, "MANAGER_DATA_FILE", str(mgr))
 
     assert data_migration._get_remote_id_from_config() == "first-remote"

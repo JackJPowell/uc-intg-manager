@@ -119,27 +119,19 @@ class NotificationSettings:
     Per-remote in multi-remote setups.
     """
 
-    home_assistant: HomeAssistantNotificationConfig = field(
-        default_factory=HomeAssistantNotificationConfig
-    )
+    home_assistant: HomeAssistantNotificationConfig = field(default_factory=HomeAssistantNotificationConfig)
     """Home Assistant notification configuration."""
 
-    webhook: WebhookNotificationConfig = field(
-        default_factory=WebhookNotificationConfig
-    )
+    webhook: WebhookNotificationConfig = field(default_factory=WebhookNotificationConfig)
     """Webhook notification configuration."""
 
-    pushover: PushoverNotificationConfig = field(
-        default_factory=PushoverNotificationConfig
-    )
+    pushover: PushoverNotificationConfig = field(default_factory=PushoverNotificationConfig)
     """Pushover notification configuration."""
 
     ntfy: NtfyNotificationConfig = field(default_factory=NtfyNotificationConfig)
     """ntfy notification configuration."""
 
-    discord: DiscordNotificationConfig = field(
-        default_factory=DiscordNotificationConfig
-    )
+    discord: DiscordNotificationConfig = field(default_factory=DiscordNotificationConfig)
     """Discord notification configuration."""
 
     triggers: NotificationTriggers = field(default_factory=NotificationTriggers)
@@ -173,9 +165,7 @@ class NotificationSettings:
         """Parse settings data dict into NotificationSettings instance."""
         # Convert nested dicts to dataclass instances
         if "home_assistant" in data:
-            data["home_assistant"] = HomeAssistantNotificationConfig(
-                **data["home_assistant"]
-            )
+            data["home_assistant"] = HomeAssistantNotificationConfig(**data["home_assistant"])
         if "webhook" in data:
             data["webhook"] = WebhookNotificationConfig(**data["webhook"])
         if "pushover" in data:

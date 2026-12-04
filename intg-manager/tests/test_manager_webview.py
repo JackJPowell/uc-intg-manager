@@ -22,9 +22,7 @@ def remote(monkeypatch, tmp_path):
     monkeypatch.delenv("UC_INTG_MANAGER_WEBVIEW_URL", raising=False)
     monkeypatch.delenv("UC_INTEGRATION_INTERFACE", raising=False)
     monkeypatch.setattr(manager_webview, "WEB_SERVER_PORT", 9999)
-    return RemoteConfig(
-        identifier="remote_123", name="Living room", address="192.0.2.20"
-    )
+    return RemoteConfig(identifier="remote_123", name="Living room", address="192.0.2.20")
 
 
 def test_remote_defaults_and_framework_registration(remote):
@@ -49,9 +47,7 @@ def test_remote_defaults_and_framework_registration(remote):
         }
         assert not definition.get("attributes")
         assert not definition["features"]
-        assert (
-            driver.device_from_entity_id(definition["entity_id"]) == remote.identifier
-        )
+        assert driver.device_from_entity_id(definition["entity_id"]) == remote.identifier
 
     asyncio.run(run())
 
@@ -64,9 +60,7 @@ def test_only_capable_remotes_receive_the_entity(remote, supported):
             entity_classes=[IntegrationManagerWebView],
         )
         driver.register_available_entities(remote, Mock())
-        driver.api._get_client_supported_entity_types = AsyncMock(
-            return_value=supported
-        )
+        driver.api._get_client_supported_entity_types = AsyncMock(return_value=supported)
         driver.api._send_ws_response = AsyncMock()
         await driver.api._get_available_entities(Mock(), 1)
         response = driver.api._send_ws_response.call_args.args[-1]
@@ -80,9 +74,7 @@ def test_respects_manager_port(remote, monkeypatch):
     assert manager_webview_url(remote.address) == "http://127.0.0.1:8123/manager/remote"
 
 
-@pytest.mark.parametrize(
-    "interface,host", [("192.0.2.10", "192.0.2.10"), ("2001:db8::10", "[2001:db8::10]")]
-)
+@pytest.mark.parametrize("interface,host", [("192.0.2.10", "192.0.2.10"), ("2001:db8::10", "[2001:db8::10]")])
 def test_external_host_is_not_the_managed_remote(remote, monkeypatch, interface, host):
     monkeypatch.setenv("UC_CONFIG_HOME", "/config")
     monkeypatch.setenv("UC_INTEGRATION_INTERFACE", interface)
@@ -90,9 +82,7 @@ def test_external_host_is_not_the_managed_remote(remote, monkeypatch, interface,
 
 
 @pytest.mark.parametrize("interface", ["", "0.0.0.0", "::"])
-def test_external_wildcard_uses_local_route_without_sending_packets(
-    remote, monkeypatch, interface
-):
+def test_external_wildcard_uses_local_route_without_sending_packets(remote, monkeypatch, interface):
     monkeypatch.delenv("UC_CONFIG_HOME")
     monkeypatch.setenv("UC_INTEGRATION_INTERFACE", interface)
     route = Mock()
@@ -101,9 +91,7 @@ def test_external_wildcard_uses_local_route_without_sending_packets(
     context.__enter__ = Mock(return_value=route)
     context.__exit__ = Mock(return_value=False)
     monkeypatch.setattr(manager_webview.socket, "socket", Mock(return_value=context))
-    assert (
-        manager_webview_url(remote.address) == "http://192.0.2.10:9999/manager/remote"
-    )
+    assert manager_webview_url(remote.address) == "http://192.0.2.10:9999/manager/remote"
     route.connect.assert_called_once_with((remote.address, 80))
     route.send.assert_not_called()
     route.sendto.assert_not_called()
@@ -111,26 +99,14 @@ def test_external_wildcard_uses_local_route_without_sending_packets(
 
 def test_external_no_route_does_not_prevent_registration(remote, monkeypatch):
     monkeypatch.setenv("UC_CONFIG_HOME", "/config")
-    monkeypatch.setattr(
-        manager_webview.socket, "socket", Mock(side_effect=OSError("no route"))
-    )
-    monkeypatch.setattr(
-        manager_webview.socket, "gethostname", Mock(return_value="manager.local")
-    )
-    assert (
-        manager_webview_url(remote.address)
-        == "http://manager.local:9999/manager/remote"
-    )
+    monkeypatch.setattr(manager_webview.socket, "socket", Mock(side_effect=OSError("no route")))
+    monkeypatch.setattr(manager_webview.socket, "gethostname", Mock(return_value="manager.local"))
+    assert manager_webview_url(remote.address) == "http://manager.local:9999/manager/remote"
 
 
 def test_explicit_url_supports_published_docker_ports(remote, monkeypatch):
-    monkeypatch.setenv(
-        "UC_INTG_MANAGER_WEBVIEW_URL", "https://manager.example:8443/manager/remote"
-    )
-    assert (
-        manager_webview_url(remote.address)
-        == "https://manager.example:8443/manager/remote"
-    )
+    monkeypatch.setenv("UC_INTG_MANAGER_WEBVIEW_URL", "https://manager.example:8443/manager/remote")
+    assert manager_webview_url(remote.address) == "https://manager.example:8443/manager/remote"
 
 
 @pytest.mark.parametrize(

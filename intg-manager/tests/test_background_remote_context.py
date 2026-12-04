@@ -47,9 +47,7 @@ def test_orphan_check_localizes_and_notifies_without_request_context(monkeypatch
     assert notified == [(["Fernsehen"], ["watch-tv"])]
 
 
-def test_automatic_update_activity_check_localizes_without_request_context(
-    monkeypatch, caplog
-):
+def test_automatic_update_activity_check_localizes_without_request_context(monkeypatch, caplog):
     async def get_charger():
         return {"power_supply": True}
 

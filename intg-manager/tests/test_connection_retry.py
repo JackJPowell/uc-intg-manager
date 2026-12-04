@@ -9,19 +9,18 @@ import pytest
 from ucapi_framework import DeviceEvents
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from unfurled.helpers.exceptions import UnfurledError  # noqa: E402
+
 import device as device_module  # noqa: E402
 from const import RemoteConfig  # noqa: E402
 from device import IntegrationManagerDevice  # noqa: E402
-from unfurled.helpers.exceptions import UnfurledError  # noqa: E402
 
 
 @pytest.fixture
 def make_device(monkeypatch):
     monkeypatch.setenv("UC_CONFIG_HOME", "/config")
     monkeypatch.setattr(device_module, "register_remote_config", Mock())
-    monkeypatch.setattr(
-        IntegrationManagerDevice, "_ensure_remote_in_manager_json", Mock()
-    )
+    monkeypatch.setattr(IntegrationManagerDevice, "_ensure_remote_in_manager_json", Mock())
     monkeypatch.setattr(device_module, "set_remote_online", Mock())
 
     def create():
@@ -42,9 +41,7 @@ def make_device(monkeypatch):
     "failure",
     [UnfurledError("Wi-Fi unavailable"), asyncio.TimeoutError(), OSError("No route")],
 )
-def test_failed_tests_retry_until_recovery_and_start_polling(
-    make_device, monkeypatch, failure
-):
+def test_failed_tests_retry_until_recovery_and_start_polling(make_device, monkeypatch, failure):
     sleep = asyncio.sleep
     delays = []
 
@@ -77,9 +74,7 @@ def test_failed_tests_retry_until_recovery_and_start_polling(
             assert instance._on_docked.await_count == 2
             connected.assert_called_once_with("remote-1")
             online_updates = device_module.set_remote_online.call_args_list
-            assert online_updates[-8:] == [call("remote-1", False)] * 7 + [
-                call("remote-1", True)
-            ]
+            assert online_updates[-8:] == [call("remote-1", False)] * 7 + [call("remote-1", True)]
         finally:
             await instance.disconnect()
 
@@ -87,9 +82,7 @@ def test_failed_tests_retry_until_recovery_and_start_polling(
 
 
 @pytest.mark.parametrize("in_flight", [False, True])
-def test_disconnect_cancels_shared_connection_and_next_wake_can_recover(
-    make_device, monkeypatch, in_flight
-):
+def test_disconnect_cancels_shared_connection_and_next_wake_can_recover(make_device, monkeypatch, in_flight):
     sleep = asyncio.sleep
 
     async def run():
@@ -143,9 +136,7 @@ def test_disconnect_cancels_shared_connection_and_next_wake_can_recover(
             instance._on_docked.assert_awaited_once()
         finally:
             await instance.disconnect()
-            await asyncio.gather(
-                first, *([second] if second is not None else []), return_exceptions=True
-            )
+            await asyncio.gather(first, *([second] if second is not None else []), return_exceptions=True)
 
     asyncio.run(run())
 

@@ -10,7 +10,6 @@ It provides forms for entering the remote IP and PIN.
 import logging
 from typing import Any
 
-from const import RemoteConfig
 from ucapi import (
     IntegrationSetupError,
     RequestUserInput,
@@ -19,6 +18,8 @@ from ucapi import (
 from ucapi_framework import BaseSetupFlow
 from unfurled.api import CoreAPI
 from unfurled.helpers.exceptions import UnfurledError
+
+from const import RemoteConfig
 
 _LOG = logging.getLogger(__name__)
 
@@ -89,9 +90,7 @@ class RemoteSetupFlow(BaseSetupFlow[RemoteConfig]):
             },
         ]
 
-    async def query_device(
-        self, input_values: dict[str, Any]
-    ) -> RemoteConfig | SetupError | RequestUserInput:
+    async def query_device(self, input_values: dict[str, Any]) -> RemoteConfig | SetupError | RequestUserInput:
         """
         Create remote configuration from user input.
 
@@ -132,16 +131,10 @@ class RemoteSetupFlow(BaseSetupFlow[RemoteConfig]):
                 )
                 name = str(version_info.get("device_name") or "")
                 if not name:
-                    name = str(
-                        (await client.get_device_name())
-                        or version_info.get("model")
-                        or "UCR Remote"
-                    )
+                    name = str((await client.get_device_name()) or version_info.get("model") or "UCR Remote")
 
                 # Try to create an API key for better authentication
-                api_key_response = await client.create_api_key(
-                    "intg-manager", ["admin"], replace_existing=True
-                )
+                api_key_response = await client.create_api_key("intg-manager", ["admin"], replace_existing=True)
                 api_key = api_key_response.get("api_key", "")
                 if api_key:
                     _LOG.info("Created API key for persistent authentication")
@@ -150,9 +143,7 @@ class RemoteSetupFlow(BaseSetupFlow[RemoteConfig]):
 
                 # Get actual IP if user provided loopback address
                 # Check for common localhost/loopback values
-                is_localhost = (
-                    address.startswith("127.") or address.lower() == "localhost"
-                )
+                is_localhost = address.startswith("127.") or address.lower() == "localhost"
 
                 actual_address = address  # Default to user-provided address
                 if is_localhost:
@@ -167,19 +158,13 @@ class RemoteSetupFlow(BaseSetupFlow[RemoteConfig]):
                                     actual_address,
                                 )
                     except UnfurledError:
-                        _LOG.debug(
-                            "Could not retrieve WiFi info, keeping provided address"
-                        )
+                        _LOG.debug("Could not retrieve WiFi info, keeping provided address")
 
             except UnfurledError as e:
                 _LOG.error("Failed to retrieve remote details (invalid PIN?): %s", e)
                 await client.close()
                 # If authentication failed, re-display form for user to correct PIN
-                if (
-                    "401" in str(e)
-                    or "Unauthorized" in str(e)
-                    or "authentication" in str(e).lower()
-                ):
+                if "401" in str(e) or "Unauthorized" in str(e) or "authentication" in str(e).lower():
                     _LOG.warning("Authentication failed - invalid PIN")
                     return self.get_manual_entry_form()
                 return SetupError(IntegrationSetupError.CONNECTION_REFUSED)

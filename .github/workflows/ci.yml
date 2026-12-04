@@ -51,8 +51,13 @@ jobs:
           npm --prefix ui run typecheck
           npm --prefix ui run build
 
+      - name: Lint and format-check Python
+        run: |
+          uv run --locked --no-dev --group lint ruff check .
+          uv run --locked --no-dev --group lint ruff format --check .
+
       - name: Run Python tests
-        run: uv run --locked --group dev pytest intg-manager/tests -q
+        run: uv run --locked --no-dev --group test pytest -q
 
       - name: Type-check Python
-        run: uv run --locked --group dev mypy intg-manager
+        run: uv run --locked --no-dev --group typing mypy

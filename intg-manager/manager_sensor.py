@@ -1,11 +1,12 @@
 """Status count sensors for activity pages and profile tiles."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+from ucapi import EntityTypes, sensor
+from ucapi_framework import SensorEntity, create_entity_id
 
 from const import RemoteConfig
 from integration_status import get_integration_status
-from ucapi import EntityTypes, sensor
-from ucapi_framework import SensorEntity, create_entity_id
 
 if TYPE_CHECKING:
     from device import IntegrationManagerDevice
@@ -17,14 +18,10 @@ class IntegrationCountSensor(SensorEntity):
     count_key: str
     label: str
 
-    def __init__(
-        self, config_device: RemoteConfig, device: "IntegrationManagerDevice"
-    ) -> None:
+    def __init__(self, config_device: RemoteConfig, device: "IntegrationManagerDevice") -> None:
         self._device = device
         super().__init__(
-            create_entity_id(
-                EntityTypes.SENSOR, config_device.identifier, self.count_key
-            ),
+            create_entity_id(EntityTypes.SENSOR, config_device.identifier, self.count_key),
             self.label,
             features=[],
             attributes={sensor.Attributes.STATE: sensor.States.UNKNOWN},
@@ -40,7 +37,7 @@ class IntegrationCountSensor(SensorEntity):
         """Push a fresh attribute mapping so the framework can filter changes."""
         status = get_integration_status(self._device.identifier)
         state = status.state if self._device.is_connected else sensor.States.UNAVAILABLE
-        attributes = {sensor.Attributes.STATE: state}
+        attributes: dict[str, Any] = {sensor.Attributes.STATE: state}
         if state == sensor.States.ON:
             attributes[sensor.Attributes.VALUE] = getattr(status, self.count_key)
         self.update(attributes)

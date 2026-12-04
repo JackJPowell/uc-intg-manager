@@ -9,9 +9,11 @@ from typing import Any
 
 import aiohttp
 import certifi
+
 from notification_settings import (
     DiscordNotificationConfig,
     HomeAssistantNotificationConfig,
+    NotificationSettings,
     NtfyNotificationConfig,
     PushoverNotificationConfig,
     WebhookNotificationConfig,
@@ -73,9 +75,7 @@ class NotificationService:
             ssl_context = _get_ssl_context()
             connector = aiohttp.TCPConnector(ssl=ssl_context)
             async with aiohttp.ClientSession(connector=connector) as session:  # noqa: SIM117
-                async with session.post(
-                    url, headers=headers, json=payload, timeout=_REQUEST_TIMEOUT
-                ) as resp:
+                async with session.post(url, headers=headers, json=payload, timeout=_REQUEST_TIMEOUT) as resp:
                     if resp.status == 200:
                         _LOG.info(
                             "Notification sent to Home Assistant successfully (service: %s)",
@@ -90,9 +90,7 @@ class NotificationService:
                             service,
                             resp.status,
                         )
-                        fallback_url = (
-                            f"{config.url.rstrip('/')}/api/services/notify/notify"
-                        )
+                        fallback_url = f"{config.url.rstrip('/')}/api/services/notify/notify"
                         async with session.post(
                             fallback_url,
                             headers=headers,
@@ -100,9 +98,7 @@ class NotificationService:
                             timeout=_REQUEST_TIMEOUT,
                         ) as fallback_resp:
                             if fallback_resp.status == 200:
-                                _LOG.info(
-                                    "Notification sent to Home Assistant via fallback 'notify' service"
-                                )
+                                _LOG.info("Notification sent to Home Assistant via fallback 'notify' service")
                                 return True
                             _LOG.error(
                                 "Fallback also failed: %s %s",
@@ -165,9 +161,7 @@ class NotificationService:
             ssl_context = _get_ssl_context()
             connector = aiohttp.TCPConnector(ssl=ssl_context)
             async with aiohttp.ClientSession(connector=connector) as session:  # noqa: SIM117
-                async with session.post(
-                    config.url, headers=headers, json=payload, timeout=_REQUEST_TIMEOUT
-                ) as resp:
+                async with session.post(config.url, headers=headers, json=payload, timeout=_REQUEST_TIMEOUT) as resp:
                     if resp.status in (200, 201, 202, 204):
                         _LOG.info("Notification sent via webhook successfully")
                         return True
@@ -217,9 +211,7 @@ class NotificationService:
             ssl_context = _get_ssl_context()
             connector = aiohttp.TCPConnector(ssl=ssl_context)
             async with aiohttp.ClientSession(connector=connector) as session:
-                async with session.post(
-                    url, data=payload, timeout=_REQUEST_TIMEOUT
-                ) as resp:
+                async with session.post(url, data=payload, timeout=_REQUEST_TIMEOUT) as resp:
                     if resp.status == 200:
                         result = await resp.json()
                         if result.get("status") == 1:
@@ -339,9 +331,7 @@ class NotificationService:
             ssl_context = _get_ssl_context()
             connector = aiohttp.TCPConnector(ssl=ssl_context)
             async with aiohttp.ClientSession(connector=connector) as session:
-                async with session.post(
-                    config.webhook_url, json=payload, timeout=_REQUEST_TIMEOUT
-                ) as resp:
+                async with session.post(config.webhook_url, json=payload, timeout=_REQUEST_TIMEOUT) as resp:
                     if resp.status == 204:
                         _LOG.info("Notification sent to Discord successfully")
                         return True
@@ -357,7 +347,7 @@ class NotificationService:
 
     @staticmethod
     async def send_all(
-        settings,
+        settings: NotificationSettings,
         title: str,
         message: str,
         data: dict[str, Any] | None = None,
@@ -382,53 +372,35 @@ class NotificationService:
         providers = []
 
         if settings.home_assistant.enabled:
-            tasks.append(
-                NotificationService.send_home_assistant(
-                    settings.home_assistant, title, message, data
-                )
-            )
+            tasks.append(NotificationService.send_home_assistant(settings.home_assistant, title, message, data))
             providers.append("home_assistant")
 
         if settings.webhook.enabled:
-            tasks.append(
-                NotificationService.send_webhook(settings.webhook, title, message, data)
-            )
+            tasks.append(NotificationService.send_webhook(settings.webhook, title, message, data))
             providers.append("webhook")
 
         if settings.pushover.enabled:
-            tasks.append(
-                NotificationService.send_pushover(
-                    settings.pushover, title, message, priority
-                )
-            )
+            tasks.append(NotificationService.send_pushover(settings.pushover, title, message, priority))
             providers.append("pushover")
 
         if settings.ntfy.enabled:
-            tasks.append(
-                NotificationService.send_ntfy(settings.ntfy, title, message, priority)
-            )
+            tasks.append(NotificationService.send_ntfy(settings.ntfy, title, message, priority))
             providers.append("ntfy")
 
         if settings.discord.enabled:
-            tasks.append(
-                NotificationService.send_discord(settings.discord, title, message)
-            )
+            tasks.append(NotificationService.send_discord(settings.discord, title, message))
             providers.append("discord")
 
         if tasks:
             task_results = await asyncio.gather(*tasks, return_exceptions=True)
             for provider, result in zip(providers, task_results):
                 if isinstance(result, BaseException):
-                    _LOG.error(
-                        "Exception sending notification to %s: %s", provider, result
-                    )
+                    _LOG.error("Exception sending notification to %s: %s", provider, result)
                     results[provider] = False
                 elif isinstance(result, bool):
                     results[provider] = result
                 else:
-                    _LOG.error(
-                        "Unexpected notification result from %s: %r", provider, result
-                    )
+                    _LOG.error("Unexpected notification result from %s: %r", provider, result)
                     results[provider] = False
         else:
             _LOG.info("No notification providers enabled")

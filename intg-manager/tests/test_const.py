@@ -5,12 +5,10 @@ import os
 import sys
 from dataclasses import fields
 
-
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import const  # noqa: E402
 from const import RemoteConfig, Settings, UIPreferences  # noqa: E402
-
 
 # ---------------------------------------------------------------------------
 # Settings defaults
@@ -48,9 +46,7 @@ def test_settings_to_dict_values():
     assert d["settings_version"] == 2
 
 
-def test_settings_migration_removes_obsolete_entity_registration_preference(
-    tmp_path, monkeypatch
-):
+def test_settings_migration_removes_obsolete_entity_registration_preference(tmp_path, monkeypatch):
     manager_data = tmp_path / "manager.json"
     manager_data.write_text(
         json.dumps(
@@ -141,9 +137,7 @@ def test_remote_config_repr_masks_pin():
 
 
 def test_remote_config_repr_masks_api_key():
-    rc = RemoteConfig(
-        identifier="abc", name="Remote", address="1.2.3.4", api_key="supersecret"
-    )
+    rc = RemoteConfig(identifier="abc", name="Remote", address="1.2.3.4", api_key="supersecret")
     assert "supersecret" not in repr(rc)
     assert "****" in repr(rc)
 

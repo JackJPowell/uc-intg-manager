@@ -16,6 +16,10 @@ from asyncio import AbstractEventLoop
 from datetime import datetime
 from typing import Any
 
+from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, PollingDevice
+from unfurled.api import CoreAPI
+from unfurled.helpers.exceptions import UnfurledError as RemoteAPIError
+
 from const import (
     MANAGER_DATA_FILE,
     POWER_POLL_INTERVAL,
@@ -26,9 +30,6 @@ from const import (
 )
 from integration_status import invalidate_integration_status
 from notification_manager import get_notification_manager as _get_nm
-from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, PollingDevice
-from unfurled.api import CoreAPI
-from unfurled.helpers.exceptions import UnfurledError as RemoteAPIError
 from web_server import (
     WebServer,
     set_remote_online,
@@ -142,10 +143,7 @@ class IntegrationManagerDevice(PollingDevice):
         The owner is simply the first remote in the configuration file.
         This avoids race conditions and complex election logic.
         """
-        return (
-            len(_all_remote_configs) > 0
-            and _all_remote_configs[0].identifier == self.identifier
-        )
+        return len(_all_remote_configs) > 0 and _all_remote_configs[0].identifier == self.identifier
 
     @property
     def log_id(self) -> str:
@@ -217,9 +215,7 @@ class IntegrationManagerDevice(PollingDevice):
             self._trigger_web_server_reload()
 
         except (json.JSONDecodeError, OSError) as e:
-            _LOG.error(
-                "[%s] Failed to ensure remote in manager.json: %s", self.log_id, e
-            )
+            _LOG.error("[%s] Failed to ensure remote in manager.json: %s", self.log_id, e)
 
     def _trigger_web_server_reload(self) -> None:
         """
@@ -264,9 +260,7 @@ class IntegrationManagerDevice(PollingDevice):
             # only after establish_connection() succeeds.
             if await super().connect():
                 return True
-            _LOG.info(
-                "[%s] Connection failed; retrying in %s seconds", self.log_id, delay
-            )
+            _LOG.info("[%s] Connection failed; retrying in %s seconds", self.log_id, delay)
             await asyncio.sleep(delay)
             delay = min(delay * 2, _CONNECTION_RETRY_MAX_DELAY)
 
@@ -281,10 +275,7 @@ class IntegrationManagerDevice(PollingDevice):
     async def _get_dock_state(self) -> bool:
         """Return whether the Remote is docked or wirelessly charging."""
         charger = await self._client.get_charger()
-        return bool(
-            charger.get("power_supply", False)
-            or charger.get("wireless_charging", False)
-        )
+        return bool(charger.get("power_supply", False) or charger.get("wireless_charging", False))
 
     async def establish_connection(self) -> None:
         """Establish connection to the remote (required by PollingDevice)."""
@@ -330,9 +321,7 @@ class IntegrationManagerDevice(PollingDevice):
                             )
                             await self._on_docked()
                         else:
-                            _LOG.info(
-                                "[%s] Remote is on battery at startup", self.log_id
-                            )
+                            _LOG.info("[%s] Remote is on battery at startup", self.log_id)
                             # Check if web server should run even on battery
                             if not Settings.load(self.identifier).shutdown_on_battery:
                                 _LOG.info(
@@ -393,12 +382,7 @@ class IntegrationManagerDevice(PollingDevice):
         # 1. We're running on the remote (not Docker), AND
         # 2. We're the owner
         # In Docker mode, web server should keep running even if this remote disconnects
-        if (
-            not self._is_external
-            and self._is_owner()
-            and self._web_server
-            and self._web_server.is_running
-        ):
+        if not self._is_external and self._is_owner() and self._web_server and self._web_server.is_running:
             self._web_server.stop()
             self._web_server = None
             _web_server_instance = None
@@ -538,19 +522,11 @@ class IntegrationManagerDevice(PollingDevice):
             if web_server and web_server.is_running:
                 if self._is_owner():
                     # Owner handles ALL remotes — some (added via setup) have no polling device
-                    await web_server.run_on_server_loop(
-                        web_server.check_all_remote_connectivity()
-                    )
-                    await web_server.run_on_server_loop(
-                        web_server.check_all_error_states()
-                    )
+                    await web_server.run_on_server_loop(web_server.check_all_remote_connectivity())
+                    await web_server.run_on_server_loop(web_server.check_all_error_states())
                 else:
-                    await web_server.run_on_server_loop(
-                        web_server.check_connectivity(self.identifier)
-                    )
-                    await web_server.run_on_server_loop(
-                        web_server.check_error_states(self.identifier)
-                    )
+                    await web_server.run_on_server_loop(web_server.check_connectivity(self.identifier))
+                    await web_server.run_on_server_loop(web_server.check_error_states(self.identifier))
 
             # Web server health check - verify server is actually accessible when it should be running
             await self._check_web_server_health()
@@ -571,11 +547,7 @@ class IntegrationManagerDevice(PollingDevice):
 
         try:
             # In external mode, check if web server is already running globally
-            if (
-                self._is_external
-                and _web_server_instance
-                and _web_server_instance.is_running
-            ):
+            if self._is_external and _web_server_instance and _web_server_instance.is_running:
                 _LOG.info(
                     "[%s] Web server already running in external mode - skipping start",
                     self.log_id,
@@ -589,9 +561,7 @@ class IntegrationManagerDevice(PollingDevice):
                 _LOG.info(
                     "[%s] Skipping web server start - not owner (owner is %s)",
                     self.log_id,
-                    _all_remote_configs[0].identifier
-                    if _all_remote_configs
-                    else "unknown",
+                    _all_remote_configs[0].identifier if _all_remote_configs else "unknown",
                 )
                 return
 
@@ -613,9 +583,7 @@ class IntegrationManagerDevice(PollingDevice):
             else:
                 # Web server already exists - reload with updated remote configs
                 # This happens when a new remote is added through setup
-                _LOG.info(
-                    "[%s] Reloading web server with updated remote configs", self.log_id
-                )
+                _LOG.info("[%s] Reloading web server with updated remote configs", self.log_id)
                 self._web_server.reload_remotes(_all_remote_configs)
 
             if not self._web_server.is_running:
@@ -629,15 +597,11 @@ class IntegrationManagerDevice(PollingDevice):
                     _LOG.info("[%s] Web server started successfully", self.log_id)
 
                     # Trigger initial checks on startup
-                    _LOG.info(
-                        "[%s] Triggering initial integration checks...", self.log_id
-                    )
+                    _LOG.info("[%s] Triggering initial integration checks...", self.log_id)
                     try:
                         # Per-remote: Check for version updates
                         await self._web_server.run_on_server_loop(
-                            self._web_server.refresh_integration_versions(
-                                self.identifier
-                            )
+                            self._web_server.refresh_integration_versions(self.identifier)
                         )
 
                         # Per-remote: Check for new integrations in registry
@@ -654,13 +618,9 @@ class IntegrationManagerDevice(PollingDevice):
                         if self._is_owner():
                             self._web_server.check_system_messages()
 
-                        _LOG.info(
-                            "[%s] Initial integration checks complete", self.log_id
-                        )
+                        _LOG.info("[%s] Initial integration checks complete", self.log_id)
                     except Exception as e:
-                        _LOG.warning(
-                            "[%s] Initial integration checks failed: %s", self.log_id, e
-                        )
+                        _LOG.warning("[%s] Initial integration checks failed: %s", self.log_id, e)
                 else:
                     _LOG.error(
                         "[%s] Web server failed to start (check logs for port conflicts)",
@@ -668,9 +628,7 @@ class IntegrationManagerDevice(PollingDevice):
                     )
                     self._web_server = None
         except Exception as e:
-            _LOG.error(
-                "[%s] Failed to start web server: %s", self.log_id, e, exc_info=True
-            )
+            _LOG.error("[%s] Failed to start web server: %s", self.log_id, e, exc_info=True)
             self._web_server = None
 
     async def _on_undocked(self) -> None:
@@ -720,19 +678,13 @@ class IntegrationManagerDevice(PollingDevice):
         try:
             # Per-remote: Trigger the web server to refresh version data
             # This updates the cached update availability info and sends update notifications
-            await web_server.run_on_server_loop(
-                web_server.refresh_integration_versions(self.identifier)
-            )
+            await web_server.run_on_server_loop(web_server.refresh_integration_versions(self.identifier))
 
             # Per-remote: Check for new integrations in registry
-            await web_server.run_on_server_loop(
-                web_server.check_new_integrations(self.identifier)
-            )
+            await web_server.run_on_server_loop(web_server.check_new_integrations(self.identifier))
 
             # Per-remote: Check for orphaned entities in activities
-            await web_server.run_on_server_loop(
-                web_server.check_orphaned_entities(self.identifier)
-            )
+            await web_server.run_on_server_loop(web_server.check_orphaned_entities(self.identifier))
 
             # Shared (owner only): Check for new system messages from GitHub
             if self._is_owner():
@@ -763,9 +715,7 @@ class IntegrationManagerDevice(PollingDevice):
             available = update_info.get("available", [])
 
             if not available:
-                _LOG.debug(
-                    "[%s] System firmware is up to date (%s)", self.log_id, installed
-                )
+                _LOG.debug("[%s] System firmware is up to date (%s)", self.log_id, installed)
                 return
 
             latest = available[0]
@@ -912,9 +862,7 @@ class IntegrationManagerDevice(PollingDevice):
 
             # Perform the backup via web server
             # Per-remote task: backup for this remote only
-            backup_result = await web_server.run_on_server_loop(
-                web_server.perform_scheduled_backup(self.identifier)
-            )
+            backup_result = await web_server.run_on_server_loop(web_server.perform_scheduled_backup(self.identifier))
 
             # Update last backup date on success
             if backup_result:
@@ -993,9 +941,7 @@ class IntegrationManagerDevice(PollingDevice):
                 try:
                     web_server.stop()
                 except Exception as e:
-                    _LOG.warning(
-                        "[%s] Error stopping unhealthy web server: %s", self.log_id, e
-                    )
+                    _LOG.warning("[%s] Error stopping unhealthy web server: %s", self.log_id, e)
 
             await asyncio.sleep(1)
 

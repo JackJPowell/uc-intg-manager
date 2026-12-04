@@ -12,6 +12,8 @@ from ucapi import sensor
 from ucapi_framework import DeviceEvents
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from unfurled.helpers.exceptions import UnfurledError
+
 import device as device_module
 import web_server as ws
 from const import RemoteConfig
@@ -23,7 +25,6 @@ from integration_status import (
     set_integration_status,
 )
 from manager_sensor import IntegrationsWithErrorsSensor, UpdatesAvailableSensor
-from unfurled.helpers.exceptions import UnfurledError
 
 
 @pytest.fixture
@@ -35,8 +36,7 @@ def remote_id():
 def scan(monkeypatch, remote_id):
     states = ["CONNECTED", "ERROR", "DISCONNECTED", "AUTHENTICATION_ERROR", "CONNECTED"]
     instances = [
-        {"id": f"instance-{i}", "driver_id": f"driver-{i}", "device_state": state}
-        for i, state in enumerate(states)
+        {"id": f"instance-{i}", "driver_id": f"driver-{i}", "device_state": state} for i, state in enumerate(states)
     ]
     drivers = [
         {
@@ -58,9 +58,7 @@ def scan(monkeypatch, remote_id):
     monkeypatch.setattr(
         ws,
         "_get_version_cache",
-        lambda _: {
-            f"driver-{i}": {"has_update": True, "latest": "2.0.0"} for i in (0, 2, 4, 5)
-        },
+        lambda _: {f"driver-{i}": {"has_update": True, "latest": "2.0.0"} for i in (0, 2, 4, 5)},
     )
     monkeypatch.setattr(
         ws,
@@ -76,9 +74,7 @@ def test_background_check_counts_updates_and_problem_states(remote_id, scan):
     asyncio.run(server.check_error_states(remote_id))
     status = get_integration_status(remote_id)
     assert status.state == sensor.States.ON
-    assert (
-        status.updates_available == 3
-    )  # Official driver update flags are excluded, as in the UI.
+    assert status.updates_available == 3  # Official driver update flags are excluded, as in the UI.
     assert status.integrations_with_errors == 3
     scan.get_integrations.assert_awaited_once()
     scan.get_drivers.assert_awaited_once()
@@ -135,12 +131,8 @@ def test_sensor_registration_push_updates_and_remote_isolation():
             device_class=IntegrationManagerDevice,
             entity_classes=[UpdatesAvailableSensor, IntegrationsWithErrorsSensor],
         )
-        first = SimpleNamespace(
-            identifier="sensor_first", is_connected=True, events=AsyncIOEventEmitter()
-        )
-        second = SimpleNamespace(
-            identifier="sensor_second", is_connected=True, events=AsyncIOEventEmitter()
-        )
+        first = SimpleNamespace(identifier="sensor_first", is_connected=True, events=AsyncIOEventEmitter())
+        second = SimpleNamespace(identifier="sensor_second", is_connected=True, events=AsyncIOEventEmitter())
         for device in (first, second):
             config = RemoteConfig(
                 identifier=device.identifier,
@@ -161,15 +153,9 @@ def test_sensor_registration_push_updates_and_remote_isolation():
         second.events.emit(DeviceEvents.UPDATE)
         await first.events.wait_for_complete()
         await second.events.wait_for_complete()
-        updates = driver.api.configured_entities.get(
-            "sensor.sensor_first.updates_available"
-        )
-        errors = driver.api.configured_entities.get(
-            "sensor.sensor_first.integrations_with_errors"
-        )
-        other = driver.api.configured_entities.get(
-            "sensor.sensor_second.updates_available"
-        )
+        updates = driver.api.configured_entities.get("sensor.sensor_first.updates_available")
+        errors = driver.api.configured_entities.get("sensor.sensor_first.integrations_with_errors")
+        other = driver.api.configured_entities.get("sensor.sensor_second.updates_available")
         assert updates.attributes == {"state": "ON", "value": 3}
         assert errors.attributes == {"state": "ON", "value": 2}
         assert other.attributes == {"state": "ON", "value": 7}
@@ -191,13 +177,9 @@ def test_sensor_registration_push_updates_and_remote_isolation():
 def test_poll_pushes_sensor_updates_even_without_a_web_page(monkeypatch, remote_id):
     async def run():
         monkeypatch.setattr(device_module, "register_remote_config", Mock())
-        monkeypatch.setattr(
-            IntegrationManagerDevice, "_ensure_remote_in_manager_json", Mock()
-        )
+        monkeypatch.setattr(IntegrationManagerDevice, "_ensure_remote_in_manager_json", Mock())
         monkeypatch.setattr(device_module, "_web_server_instance", None)
-        device = IntegrationManagerDevice(
-            RemoteConfig(remote_id, "Remote", "192.0.2.1"), asyncio.get_running_loop()
-        )
+        device = IntegrationManagerDevice(RemoteConfig(remote_id, "Remote", "192.0.2.1"), asyncio.get_running_loop())
         device._is_external = True
         device._check_web_server_health = AsyncMock()
         device.push_update = Mock()

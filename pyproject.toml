@@ -32,22 +32,49 @@ dependencies = [
 ]
 
 [dependency-groups]
+test = ["pytest>=9.1.1", "pytest-cov>=7.1.0"]
+lint = ["ruff"]
+typing = ["mypy>=2.3.0", "types-requests>=2.32.4.20260107"]
 build = ["pyinstaller>=6,<7", "pip-licenses"]
 dev = [
-    "pylint",
-    "flake8-docstrings",
-    "flake8",
-    "black",
-    "isort",
-    "mypy>=2.3.0",
-    "pytest>=9.1.1",
-    "pytest-cov>=7.1.0",
-    "types-requests>=2.32.4.20260107",
+    {include-group = "test"},
+    {include-group = "lint"},
+    {include-group = "typing"},
+    {include-group = "build"},
+]
+
+[tool.ruff]
+# Match the minimum supported Python version; builds use .python-version.
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.ruff.lint.isort]
+known-first-party = [
+    "backup_capabilities", "backup_service", "bundle_service", "const",
+    "data_migration", "device", "discover", "driver", "github_api",
+    "integration_service", "integration_status", "log_handler", "manager_sensor",
+    "manager_webview", "notification_manager", "notification_service",
+    "notification_settings", "setup", "setup_presenter", "sync_api",
+    "system_messages", "web_server",
 ]
 
 [tool.mypy]
 python_version = "3.11"
-# ucapi, ucapi-framework, and unfurled are typed at runtime but do not yet
-# advertise PEP 561 metadata. This avoids treating their packaging gap as a
-# project defect; mypy continues to check our own code normally.
-disable_error_code = ["import-untyped"]
+files = ["intg-manager"]
+# Unlike the demo, this repository keeps tests inside the source directory.
+exclude = ["^intg-manager/tests/"]
+check_untyped_defs = true
+disallow_untyped_defs = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+# These pinned UC libraries have annotations but do not ship py.typed markers.
+module = ["ucapi", "ucapi.*", "ucapi_framework", "ucapi_framework.*"]
+follow_untyped_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["intg-manager/tests"]
+pythonpath = ["intg-manager"]

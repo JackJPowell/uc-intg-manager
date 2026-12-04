@@ -33,9 +33,7 @@ def server(monkeypatch):
 
 
 @pytest.mark.parametrize("startup_error", [False, True])
-def test_server_exit_closes_sessions_before_loop_and_allows_restart(
-    server, monkeypatch, startup_error
-):
+def test_server_exit_closes_sessions_before_loop_and_allows_restart(server, monkeypatch, startup_error):
     instance, remote = server
     sessions = []
 

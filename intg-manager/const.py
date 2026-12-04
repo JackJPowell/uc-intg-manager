@@ -14,7 +14,7 @@ _LOG = logging.getLogger(__name__)
 
 # Configuration directory for persistent storage
 # Use UC_CONFIG_HOME environment variable (Docker/Remote), fall back to ./config for local dev
-def _get_data_dir():
+def _get_data_dir() -> str:
     """Get the data directory, with fallback for local development."""
     # Check for UC_CONFIG_HOME environment variable (set by Docker/Remote)
     config_home = os.environ.get("UC_CONFIG_HOME")
@@ -23,9 +23,7 @@ def _get_data_dir():
         return config_home
 
     # Fall back to relative ./config directory for local development
-    local_config_dir = os.path.join(
-        os.path.dirname(os.path.dirname(__file__)), "config"
-    )
+    local_config_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "config")
     os.makedirs(local_config_dir, exist_ok=True)
     return local_config_dir
 
@@ -53,9 +51,7 @@ SYSTEM_MESSAGES_URL = "https://raw.githubusercontent.com/JackJPowell/uc-intg-lis
 VERSION_CHECK_INTERVAL_POLLS = 30
 
 # API request delays
-API_DELAY = (
-    0.75  # seconds - delay between API requests to avoid overwhelming the remote
-)
+API_DELAY = 0.75  # seconds - delay between API requests to avoid overwhelming the remote
 
 
 @dataclass
@@ -173,23 +169,15 @@ class Settings:
                         _LOG.warning("No remotes found in manager.json")
                         return cls()
 
-                settings_data = (
-                    data.get("remotes", {}).get(remote_id, {}).get("settings", {})
-                )
+                settings_data = data.get("remotes", {}).get(remote_id, {}).get("settings", {})
                 # Filter out UI preferences (now in UIPreferences)
-                settings_data = {
-                    k: v
-                    for k, v in settings_data.items()
-                    if k not in ["sort_by", "sort_reverse"]
-                }
+                settings_data = {k: v for k, v in settings_data.items() if k not in ["sort_by", "sort_reverse"]}
 
                 field_names = {f.name for f in fields(cls)}
                 _LOG.debug("Loaded settings for remote %s", remote_id or "default")
 
                 # Create settings instance
-                settings = cls(
-                    **{k: v for k, v in settings_data.items() if k in field_names}
-                )
+                settings = cls(**{k: v for k, v in settings_data.items() if k in field_names})
 
                 # Perform migrations based on settings_version
                 settings._migrate(remote_id)
@@ -254,9 +242,7 @@ class Settings:
 
             # Ensure v2.0 structure (should already be migrated at startup)
             if existing_data.get("version") != "2.0":
-                _LOG.error(
-                    "manager.json is not v2.0 format - migration should have run at startup"
-                )
+                _LOG.error("manager.json is not v2.0 format - migration should have run at startup")
                 existing_data["version"] = "2.0"
                 if "remotes" not in existing_data:
                     existing_data["remotes"] = {}
@@ -270,9 +256,7 @@ class Settings:
                 if remotes:
                     remote_id = next(iter(remotes.keys()))
                 else:
-                    _LOG.error(
-                        "Cannot save settings - no remote_id and no remotes exist"
-                    )
+                    _LOG.error("Cannot save settings - no remote_id and no remotes exist")
                     return
 
             # Ensure remote entry exists

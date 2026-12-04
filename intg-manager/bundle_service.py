@@ -31,13 +31,12 @@ from typing import Any
 
 import aiohttp
 import certifi
+
 from sync_api import DOWNLOAD_TIMEOUT, REQUEST_TIMEOUT, DownloadedArchive
 
 _LOG = logging.getLogger(__name__)
 
-BUNDLE_SITE = os.environ.get("UC_BUNDLE_SITE", "https://bundle.unfolded.tools").rstrip(
-    "/"
-)
+BUNDLE_SITE = os.environ.get("UC_BUNDLE_SITE", "https://bundle.unfolded.tools").rstrip("/")
 SETUP_CHOICE_FIELD = "bundle_integration"
 BUILD_TIMEOUT = 15 * 60  # seconds; builds usually take under two minutes
 POLL_INTERVAL = 3.0
@@ -90,11 +89,7 @@ def looks_like_bundle(driver: dict[str, Any]) -> bool:
 
 def is_bundle_driver(driver: dict[str, Any]) -> bool:
     """A driver built by the bundle builder (needs the full driver data with setup_data_schema)."""
-    return (
-        isinstance(driver, dict)
-        and looks_like_bundle(driver)
-        and _choices(driver) is not None
-    )
+    return isinstance(driver, dict) and looks_like_bundle(driver) and _choices(driver) is not None
 
 
 def parse_child_line(rest: str) -> dict[str, str]:
@@ -129,14 +124,8 @@ def bundle_children(driver: dict[str, Any]) -> list[dict[str, str]]:
         if not isinstance(key, str) or key.startswith("__migrate"):
             continue
         name = _text(item.get("label")) or key
-        line = next(
-            (ln for ln in lines if ln == name or ln.startswith(name + " ")), None
-        )
-        parsed = (
-            parse_child_line(line[len(name) :])
-            if line
-            else {"version": "", "developer": "", "repository": ""}
-        )
+        line = next((ln for ln in lines if ln == name or ln.startswith(name + " ")), None)
+        parsed = parse_child_line(line[len(name) :]) if line else {"version": "", "developer": "", "repository": ""}
         children.append({"key": key, "name": name, **parsed})
     return children
 
@@ -154,9 +143,7 @@ class BundleClient:
         self.base_url = base_url.rstrip("/")
         self._headers = {"User-Agent": "uc-intg-manager", "Accept": "application/json"}
 
-    def _session(
-        self, timeout: aiohttp.ClientTimeout = REQUEST_TIMEOUT
-    ) -> aiohttp.ClientSession:
+    def _session(self, timeout: aiohttp.ClientTimeout = REQUEST_TIMEOUT) -> aiohttp.ClientSession:
         ssl_context = ssl.create_default_context(cafile=certifi.where())
         return aiohttp.ClientSession(
             headers=self._headers,
@@ -164,14 +151,10 @@ class BundleClient:
             connector=aiohttp.TCPConnector(ssl=ssl_context),
         )
 
-    async def _post(
-        self, path: str, body: dict[str, Any], *, ok: tuple[int, ...] = (200,)
-    ) -> tuple[int, dict]:
+    async def _post(self, path: str, body: dict[str, Any], *, ok: tuple[int, ...] = (200,)) -> tuple[int, dict]:
         async with self._session() as session:
             try:
-                async with session.post(
-                    f"{self.base_url}{path}", json=body
-                ) as response:
+                async with session.post(f"{self.base_url}{path}", json=body) as response:
                     data = await response.json(content_type=None)
                     if response.status not in ok:
                         raise BundleError(_error_message(data, response.status))
@@ -181,29 +164,21 @@ class BundleClient:
 
     async def check(self, driver: dict[str, Any]) -> dict[str, Any]:
         """Which bundled integrations have a newer release (see module docstring)."""
-        return (
-            await self._post("/api/bundle/check", {"driver": _driver_payload(driver)})
-        )[1]
+        return (await self._post("/api/bundle/check", {"driver": _driver_payload(driver)}))[1]
 
-    async def start_update(
-        self, driver: dict[str, Any], *, force: bool = False
-    ) -> dict[str, Any]:
+    async def start_update(self, driver: dict[str, Any], *, force: bool = False) -> dict[str, Any]:
         """Start rebuilding the bundle; returns the plan with ``job``."""
         body = {"driver": _driver_payload(driver), **({"force": True} if force else {})}
         return (await self._post("/api/bundle/update", body))[1]
 
-    async def wait_for_build(
-        self, job: str, *, timeout: float = BUILD_TIMEOUT
-    ) -> dict[str, Any]:
+    async def wait_for_build(self, job: str, *, timeout: float = BUILD_TIMEOUT) -> dict[str, Any]:
         """Poll the build until it's done; raises BundleError when it fails."""
         deadline = time.monotonic() + timeout
         errors = 0
         async with self._session() as session:
             while True:
                 try:
-                    async with session.get(
-                        f"{self.base_url}/api/jobs/{job}"
-                    ) as response:
+                    async with session.get(f"{self.base_url}/api/jobs/{job}") as response:
                         data = await response.json(content_type=None)
                         if response.status != 200:
                             raise BundleError(_error_message(data, response.status))
@@ -211,9 +186,7 @@ class BundleClient:
                 except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as error:
                     errors += 1
                     if errors >= 5:
-                        raise BundleError(
-                            f"Lost contact with {self.base_url}: {error}"
-                        ) from error
+                        raise BundleError(f"Lost contact with {self.base_url}: {error}") from error
                     data = {}
                 state = data.get("state")
                 if state == "done":
@@ -248,9 +221,7 @@ class BundleClient:
             except (aiohttp.ClientError, asyncio.TimeoutError) as error:
                 raise BundleError(f"Couldn't download the bundle: {error}") from error
 
-    async def build_update(
-        self, driver: dict[str, Any], *, force: bool = False
-    ) -> tuple[dict, DownloadedArchive]:
+    async def build_update(self, driver: dict[str, Any], *, force: bool = False) -> tuple[dict, DownloadedArchive]:
         """Rebuild the bundle with the latest releases and download it: (plan, archive)."""
         plan = await self.start_update(driver, force=force)
         job = plan.get("job")

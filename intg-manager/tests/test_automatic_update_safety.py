@@ -13,12 +13,8 @@ import web_server as ws  # noqa: E402
 
 
 @pytest.mark.parametrize("bundled", [False, True], ids=["regular", "bundle"])
-@pytest.mark.parametrize(
-    "after_download", ["idle", "undocked", "activity", "unreachable"]
-)
-def test_automatic_updates_recheck_before_install(
-    monkeypatch, caplog, bundled, after_download
-):
+@pytest.mark.parametrize("after_download", ["idle", "undocked", "activity", "unreachable"])
+def test_automatic_updates_recheck_before_install(monkeypatch, caplog, bundled, after_download):
     state = {"prepared": False}
     archives = []
     installs = []
@@ -27,9 +23,7 @@ def test_automatic_updates_recheck_before_install(
     async def get_charger():
         if state["prepared"] and after_download == "unreachable":
             raise ws.UnfurledError("Remote is unreachable")
-        return {
-            "power_supply": not (state["prepared"] and after_download == "undocked")
-        }
+        return {"power_supply": not (state["prepared"] and after_download == "undocked")}
 
     async def get_activities():
         if state["prepared"] and after_download == "activity":
@@ -95,12 +89,8 @@ def test_automatic_updates_recheck_before_install(
     monkeypatch.setattr(ws, "load_registry", lambda: [])
     monkeypatch.setattr(ws, "is_remote_online", lambda _rid: True)
     monkeypatch.setattr(ws, "_inplace_upgrade_available", lambda _rid: True)
-    monkeypatch.setattr(
-        ws.Settings, "load", lambda **kwargs: SimpleNamespace(auto_update=True)
-    )
-    monkeypatch.setattr(
-        ws, "_github_client", SimpleNamespace(download_release_asset=prepare)
-    )
+    monkeypatch.setattr(ws.Settings, "load", lambda **kwargs: SimpleNamespace(auto_update=True))
+    monkeypatch.setattr(ws, "_github_client", SimpleNamespace(download_release_asset=prepare))
     monkeypatch.setattr(ws._bundle_client, "build_update", prepare)
 
     with caplog.at_level(logging.INFO):

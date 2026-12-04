@@ -45,7 +45,7 @@ class RingBufferHandler(logging.Handler):
     entries when the buffer reaches MAX_LOG_ENTRIES.
     """
 
-    def __init__(self, max_entries: int = MAX_LOG_ENTRIES):
+    def __init__(self, max_entries: int = MAX_LOG_ENTRIES) -> None:
         """
         Initialize the handler.
 
@@ -69,9 +69,7 @@ class RingBufferHandler(logging.Handler):
 
         try:
             entry = LogEntry(
-                timestamp=datetime.fromtimestamp(record.created).strftime(
-                    "%Y-%m-%d %H:%M:%S"
-                ),
+                timestamp=datetime.fromtimestamp(record.created).strftime("%Y-%m-%d %H:%M:%S"),
                 level=record.levelname,
                 logger=record.name,
                 message=self.format(record),

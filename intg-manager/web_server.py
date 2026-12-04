@@ -26,6 +26,20 @@ from pathlib import Path
 from typing import Any, cast
 
 import aiohttp
+from packaging.version import InvalidVersion, Version
+from quart import (
+    Quart,
+    Response,
+    jsonify,
+    redirect,
+    request,
+    send_file,
+    session,
+)
+from quart.typing import ResponseReturnValue
+from unfurled import Remote
+from unfurled.helpers.exceptions import HTTPError, SetupNotFound, UnfurledError
+
 from backup_capabilities import backup_support_status
 from backup_service import (
     backup_all_integrations,
@@ -33,6 +47,15 @@ from backup_service import (
     delete_backup,
     get_all_backups,
     get_backup,
+)
+from bundle_service import (
+    BUNDLE_SITE,
+    BundleClient,
+    BundleError,
+    bundle_children,
+    bundle_summary,
+    is_bundle_driver,
+    looks_like_bundle,
 )
 from const import (
     API_DELAY,
@@ -50,6 +73,9 @@ from data_migration import migrate as migrate_v1_to_v2
 from integration_status import invalidate_integration_status, set_integration_status
 from log_handler import get_log_entries, get_log_handler
 from notification_manager import (
+    NotificationManager,
+)
+from notification_manager import (
     get_notification_manager as _nm_get_notification_manager,
 )
 from notification_service import NotificationService, _get_ssl_context
@@ -61,16 +87,7 @@ from notification_settings import (
     PushoverNotificationConfig,
     WebhookNotificationConfig,
 )
-from packaging.version import InvalidVersion, Version
-from quart import (
-    Quart,
-    Response,
-    jsonify,
-    redirect,
-    request,
-    send_file,
-    session,
-)
+from setup_presenter import SetupPresenter, setup_api_error
 from sync_api import (
     GitHubClient,
     _SyncGitHubClient,
@@ -81,19 +98,7 @@ from sync_api import (
     load_repo_cache,
     save_repo_cache,
 )
-from system_messages import get_system_messages_service
-from bundle_service import (
-    BUNDLE_SITE,
-    BundleClient,
-    BundleError,
-    bundle_children,
-    bundle_summary,
-    is_bundle_driver,
-    looks_like_bundle,
-)
-from setup_presenter import SetupPresenter, setup_api_error
-from unfurled import Remote
-from unfurled.helpers.exceptions import SetupNotFound, UnfurledError
+from system_messages import SystemMessage, get_system_messages_service
 
 _LOG = logging.getLogger(__name__)
 
@@ -129,9 +134,7 @@ def _load_session_secret() -> str:
 
     secret = secrets.token_hex(32)
     try:
-        descriptor = os.open(
-            _SESSION_SECRET_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
-        )
+        descriptor = os.open(_SESSION_SECRET_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as secret_file:
             secret_file.write(secret)
     except FileExistsError:
@@ -142,9 +145,7 @@ def _load_session_secret() -> str:
         except OSError as error:
             _LOG.warning("Unable to read concurrently created session key: %s", error)
     except OSError as error:
-        _LOG.warning(
-            "Unable to persist session key; sessions will reset on restart: %s", error
-        )
+        _LOG.warning("Unable to persist session key; sessions will reset on restart: %s", error)
     return secret
 
 
@@ -191,12 +192,7 @@ async def _startup_initialize_remotes() -> None:
 
 
 async def _initialize_remotes() -> None:
-    await asyncio.gather(
-        *(
-            _initialize_remote(remote_id, client)
-            for remote_id, client in _remote_clients.items()
-        )
-    )
+    await asyncio.gather(*(_initialize_remote(remote_id, client) for remote_id, client in _remote_clients.items()))
 
 
 async def _initialize_remote(remote_id: str, client: Remote) -> None:
@@ -209,9 +205,7 @@ async def _initialize_remote(remote_id: str, client: Remote) -> None:
         await client.init()
         _remote_capabilities_ready.add(remote_id)
     except Exception as error:
-        _LOG.warning(
-            "[%s] Failed to initialize Remote capabilities: %s", remote_id, error
-        )
+        _LOG.warning("[%s] Failed to initialize Remote capabilities: %s", remote_id, error)
     version = _remote_firmware_version(remote_id)
     if _inplace_upgrade_available(remote_id) is False:
         _LOG.warning(
@@ -233,9 +227,7 @@ async def _refresh_remote_localization(remote_id: str, client: Remote) -> None:
     """Refresh one Remote's locale without failing the rest of the fleet."""
     try:
         localization = await client.settings.refresh_localization()
-        _LOG.info(
-            "[%s] User language set to: %s", remote_id, localization.language_code
-        )
+        _LOG.info("[%s] User language set to: %s", remote_id, localization.language_code)
     except Exception as error:
         _LOG.warning("[%s] Failed to fetch localization settings: %s", remote_id, error)
 
@@ -246,9 +238,7 @@ async def _redirect_legacy_port() -> Response | None:
     host = request.host  # e.g. "192.168.1.100:8088"
     if host.endswith(f":{LEGACY_WEB_SERVER_PORT}"):
         # Allow through: the notice page itself and any static assets it needs
-        if request.path not in ("/manager/port-moved",) and not request.path.startswith(
-            "/static/"
-        ):
+        if request.path not in ("/manager/port-moved",) and not request.path.startswith("/static/"):
             return cast(Response, redirect("/manager/port-moved", 302))
     return None
 
@@ -339,7 +329,7 @@ def is_remote_online(remote_id: str | None) -> bool:
     return result
 
 
-def get_notification_manager(remote_id: str | None = None):
+def get_notification_manager(remote_id: str | None = None) -> NotificationManager:
     """Get the notification manager for a remote, injecting the friendly name from config."""
     rid = remote_id or get_active_remote_id()
     # Only prefix notifications with the remote name when multiple remotes are configured,
@@ -371,11 +361,7 @@ def _get_localized_name(
     if not name_dict or not isinstance(name_dict, dict):
         return fallback
 
-    locale = (
-        _locale_for_client(_remote_clients.get(remote_id))
-        if remote_id is not None
-        else _active_remote_locale()
-    )
+    locale = _locale_for_client(_remote_clients.get(remote_id)) if remote_id is not None else _active_remote_locale()
 
     # Try user's preferred language first (e.g., "en_US")
     if locale in name_dict:
@@ -441,9 +427,7 @@ def _firmware_update_api_model(
     latest = available[0] if available else {}
     status = status or {}
     raw_progress = status.get("progress")
-    progress: dict[str, Any] = (
-        cast(dict[str, Any], raw_progress) if isinstance(raw_progress, dict) else status
-    )
+    progress: dict[str, Any] = cast(dict[str, Any], raw_progress) if isinstance(raw_progress, dict) else status
     state = str(status.get("state") or "").upper()
     remote_progress = client.system.update_info if client else None
     active_states = {"START", "RUN", "PROGRESS", "DOWNLOAD", "UPDATING", "INSTALLING"}
@@ -451,8 +435,7 @@ def _firmware_update_api_model(
         state in active_states or (remote_progress and remote_progress.in_progress)
     )
     current_percent = int(
-        progress.get("current_percent", 0)
-        or (remote_progress.update_percent if remote_progress else 0)
+        progress.get("current_percent", 0) or (remote_progress.update_percent if remote_progress else 0)
     )
     total_steps = int(progress.get("total_steps", 0) or 0)
     current_step = int(progress.get("current_step", 0) or 0)
@@ -463,8 +446,7 @@ def _firmware_update_api_model(
         completed_steps = max(0, min(current_step - 1, total_steps - 1))
         update_percent = ((completed_steps + current_percent / 100) / total_steps) * 100
     download_percent = int(
-        progress.get("download_percent", 0)
-        or (remote_progress.download_percent if remote_progress else 0)
+        progress.get("download_percent", 0) or (remote_progress.download_percent if remote_progress else 0)
     )
     return {
         "installedVersion": update_info.get("installed_version", "Unknown"),
@@ -482,26 +464,16 @@ def _firmware_update_api_model(
     }
 
 
-def _dock_firmware_api_model(
-    dock: dict[str, Any], update_info: dict[str, Any] | None = None
-) -> dict[str, Any]:
+def _dock_firmware_api_model(dock: dict[str, Any], update_info: dict[str, Any] | None = None) -> dict[str, Any]:
     """Serialize one dock and its firmware availability for the SPA."""
     update_info = update_info or {}
     firmware_update = update_info.get("firmware_update")
     firmware_update = firmware_update if isinstance(firmware_update, dict) else {}
     dock_id = str(dock.get("dock_id") or dock.get("entity_id") or "")
     installed_version = str(
-        update_info.get("version")
-        or dock.get("software_version")
-        or dock.get("firmware_version")
-        or "Unknown"
+        update_info.get("version") or dock.get("software_version") or dock.get("firmware_version") or "Unknown"
     )
-    model = str(
-        firmware_update.get("model")
-        or dock.get("model_name")
-        or dock.get("model_number")
-        or "Dock"
-    )
+    model = str(firmware_update.get("model") or dock.get("model_name") or dock.get("model_number") or "Dock")
     return {
         "id": dock_id,
         "name": str(dock.get("name") or model),
@@ -515,18 +487,9 @@ def _dock_firmware_api_model(
 async def _dock_firmware_api_models(client: Remote) -> list[dict[str, Any]]:
     """Fetch firmware status for every dock currently returned by the Remote."""
     docks = await client.api.get_docks()
-    valid_docks = [
-        dock
-        for dock in docks
-        if isinstance(dock, dict) and (dock.get("dock_id") or dock.get("entity_id"))
-    ]
+    valid_docks = [dock for dock in docks if isinstance(dock, dict) and (dock.get("dock_id") or dock.get("entity_id"))]
     update_results = await asyncio.gather(
-        *(
-            client.api.get_dock_update(
-                str(dock.get("dock_id") or dock.get("entity_id"))
-            )
-            for dock in valid_docks
-        ),
+        *(client.api.get_dock_update(str(dock.get("dock_id") or dock.get("entity_id"))) for dock in valid_docks),
         return_exceptions=True,
     )
     models: list[dict[str, Any]] = []
@@ -559,9 +522,7 @@ async def _start_firmware_update_websocket(remote_id: str, client: Remote) -> No
         _firmware_update_websockets.add(remote_id)
     except Exception as error:
         # The update API still provides polling status, so this is non-fatal.
-        _LOG.warning(
-            "[%s] Firmware progress WebSocket unavailable: %s", remote_id, error
-        )
+        _LOG.warning("[%s] Firmware progress WebSocket unavailable: %s", remote_id, error)
 
 
 async def _stop_firmware_update_websocket(remote_id: str, client: Remote) -> None:
@@ -572,9 +533,7 @@ async def _stop_firmware_update_websocket(remote_id: str, client: Remote) -> Non
     try:
         await client.disconnect_websocket()
     except Exception as error:
-        _LOG.debug(
-            "[%s] Failed to close firmware progress WebSocket: %s", remote_id, error
-        )
+        _LOG.debug("[%s] Failed to close firmware progress WebSocket: %s", remote_id, error)
 
 
 def _remote_firmware_version(remote_id: str | None) -> str | None:
@@ -585,18 +544,14 @@ def _remote_firmware_version(remote_id: str | None) -> str | None:
 
 def _inplace_upgrade_available(remote_id: str | None) -> bool | None:
     """Read unfurled's initialized capability; None means it is unknown."""
-    if (
-        not remote_id
-        or remote_id not in _remote_capabilities_ready
-        or not _remote_firmware_version(remote_id)
-    ):
+    if not remote_id or remote_id not in _remote_capabilities_ready or not _remote_firmware_version(remote_id):
         return None
     client = _remote_clients.get(remote_id) if remote_id else None
     flags = getattr(getattr(client, "system", None), "flags", None)
     return getattr(flags, "inplace_upgrade_available", None)
 
 
-def _inplace_upgrade_error():
+def _inplace_upgrade_error() -> tuple[Response, int]:
     return _api_error(
         "inplace_upgrade_unavailable",
         "This Remote cannot upgrade integrations in place. Upgrade its firmware "
@@ -642,7 +597,7 @@ def _operation_state_for(remote_id: str | None) -> _OperationState:
 _self_update_pending: bool = False
 
 
-async def _try_acquire_operation_lock(operation_name: str, remote_id: str | None):
+async def _try_acquire_operation_lock(operation_name: str, remote_id: str | None) -> tuple[Response, int] | None:
     """Acquire the operation lock.
 
     Returns ``None`` when the lock is acquired successfully.  Returns a
@@ -661,11 +616,7 @@ async def _try_acquire_operation_lock(operation_name: str, remote_id: str | None
             state.in_progress,
         )
         if state.in_progress:
-            elapsed = (
-                time.monotonic() - state.acquired_at
-                if state.acquired_at is not None
-                else 0
-            )
+            elapsed = time.monotonic() - state.acquired_at if state.acquired_at is not None else 0
             if elapsed > _OPERATION_LOCK_TIMEOUT:
                 _LOG.warning(
                     "Operation lock held for %.0f seconds - force releasing stale lock",
@@ -715,9 +666,7 @@ class IntegrationInfo:
     custom: bool = False  # Running on the remote (installed via tar.gz)
     official: bool = False  # Official UC integration (firmware-managed)
     external: bool = False  # Running externally (Docker/network)
-    self_managed: bool = (
-        False  # Integration manages its own updates (like Integration Manager itself)
-    )
+    self_managed: bool = False  # Integration manages its own updates (like Integration Manager itself)
     configured_entities: int = 0
     can_update: bool = False  # Show update button (always true if update available for custom integrations)
     backup_available: bool = False
@@ -733,9 +682,7 @@ class AvailableIntegration:
 
     driver_id: str
     name: str
-    catalog_id: str = (
-        ""  # Stable registry identity; may differ from installed driver ID
-    )
+    catalog_id: str = ""  # Stable registry identity; may differ from installed driver ID
     description: str = ""
     icon: str = ""
     home_page: str = ""
@@ -746,9 +693,7 @@ class AvailableIntegration:
     installed: bool = False  # Has an instance configured
     driver_installed: bool = False  # Driver is installed (may not have instance)
     external: bool = False  # Running externally (Docker/network)
-    self_managed: bool = (
-        False  # Integration manages its own updates (like Integration Manager itself)
-    )
+    self_managed: bool = False  # Integration manages its own updates (like Integration Manager itself)
     custom: bool = True
     official: bool = False
     update_available: bool = False
@@ -779,7 +724,7 @@ class AvailableIntegration:
             return "installed"
         return "available"
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.categories is None:
             self.categories = []
 
@@ -789,9 +734,7 @@ def _canonical_integration_id(value: str) -> str:
     return re.sub(r"[-_]", "", value).lower()
 
 
-def _registry_item_for_driver(
-    registry: list[dict[str, Any]], driver_id: str, driver_name: str
-) -> dict[str, Any]:
+def _registry_item_for_driver(registry: list[dict[str, Any]], driver_id: str, driver_name: str) -> dict[str, Any]:
     """Find one registry item for a Remote driver without partial-name matching.
 
     Registry IDs are sometimes hyphenated while the Remote reports underscores,
@@ -819,8 +762,7 @@ def _registry_item_for_driver(
     name_matches = [
         item
         for item in registry
-        if isinstance(item.get("name"), str)
-        and item["name"].strip().casefold() == normalized_name
+        if isinstance(item.get("name"), str) and item["name"].strip().casefold() == normalized_name
     ]
     return name_matches[0] if len(name_matches) == 1 else {}
 
@@ -829,9 +771,7 @@ def _registry_item_for_driver(
 _bundle_driver_cache: dict[tuple[int, str, str], dict[str, Any] | None] = {}
 
 
-async def _bundle_driver_data(
-    client: Remote, driver: dict[str, Any]
-) -> dict[str, Any] | None:
+async def _bundle_driver_data(client: Remote, driver: dict[str, Any]) -> dict[str, Any] | None:
     """The full driver data of an integration bundle (bundle.unfolded.tools), None for other drivers.
 
     GET /intg/drivers only returns driver summaries (no links, description or setup page), so a
@@ -858,15 +798,11 @@ async def _bundle_driver_data(
     return result
 
 
-def _apply_bundle_info(
-    info: IntegrationInfo, driver: dict[str, Any], remote_id: str | None
-) -> None:
+def _apply_bundle_info(info: IntegrationInfo, driver: dict[str, Any], remote_id: str | None) -> None:
     """Mark an installed driver as a bundle: its integrations, merged with the last update check."""
     cached = _get_version_cache(remote_id).get(info.driver_id, {})
     plan = cached.get("bundle") if isinstance(cached.get("bundle"), dict) else {}
-    rows = {
-        row.get("key"): row for row in plan.get("rows", []) if isinstance(row, dict)
-    }
+    rows = {row.get("key"): row for row in plan.get("rows", []) if isinstance(row, dict)}
     children = []
     for child in bundle_children(driver):
         row = rows.get(child["key"], {})
@@ -895,9 +831,7 @@ def _apply_bundle_info(
         info.can_update = False
 
 
-async def _check_bundle_update(
-    integration: IntegrationInfo, remote_id: str | None
-) -> dict[str, Any] | None:
+async def _check_bundle_update(integration: IntegrationInfo, remote_id: str | None) -> dict[str, Any] | None:
     """Ask the bundle site whether a bundle's integrations have newer releases (version cache entry)."""
     if integration.bundle_driver is None:
         return None
@@ -912,7 +846,7 @@ async def _check_bundle_update(
         )
         return None
     updates = int(plan.get("updates") or 0)
-    entry = {
+    entry: dict[str, Any] = {
         "name": integration.name,
         "current": integration.version,
         "latest": plan.get("next_version") or "",
@@ -945,9 +879,7 @@ async def _install_bundle_update(
         raise BundleError(f"{integration.name} is not an integration bundle")
     plan, archive = await _bundle_client.build_update(integration.bundle_driver)
     with archive:
-        if automatic_remote_id is not None and not await _automatic_update_is_safe(
-            automatic_remote_id
-        ):
+        if automatic_remote_id is not None and not await _automatic_update_is_safe(automatic_remote_id):
             return False
         _LOG.info(
             "Installing bundle %s %s (%d bytes, %d integration update(s))",
@@ -960,27 +892,14 @@ async def _install_bundle_update(
     return True
 
 
-def _bundle_child_registry_item(
-    registry: list[dict[str, Any]], child: dict[str, Any]
-) -> dict[str, Any]:
+def _bundle_child_registry_item(registry: list[dict[str, Any]], child: dict[str, Any]) -> dict[str, Any]:
     """The registry item a bundled integration came from: by repository, else by ID or exact name."""
 
     def repo(url: Any) -> str:
-        return (
-            str(url or "")
-            .strip()
-            .lower()
-            .replace("http://", "https://")
-            .removesuffix(".git")
-            .rstrip("/")
-        )
+        return str(url or "").strip().lower().replace("http://", "https://").removesuffix(".git").rstrip("/")
 
     if child.get("repository"):
-        matches = [
-            item
-            for item in registry
-            if repo(item.get("repository")) == repo(child["repository"])
-        ]
+        matches = [item for item in registry if repo(item.get("repository")) == repo(child["repository"])]
         if len(matches) == 1:
             return matches[0]
     key = _canonical_integration_id(str(child.get("key", "")))
@@ -998,14 +917,12 @@ def _bundle_child_registry_item(
         return matches[0]
     name = str(child.get("name", "")).strip().casefold()
     matches = [
-        item
-        for item in registry
-        if isinstance(item.get("name"), str) and item["name"].strip().casefold() == name
+        item for item in registry if isinstance(item.get("name"), str) and item["name"].strip().casefold() == name
     ]
     return matches[0] if len(matches) == 1 else {}
 
 
-def _api_error(code: str, message: str, status: int = 400):
+def _api_error(code: str, message: str, status: int = 400) -> tuple[Response, int]:
     """Return the single JSON error shape used by the React client."""
     return jsonify({"error": {"code": code, "message": message}}), status
 
@@ -1016,11 +933,7 @@ def _developer_api_model(developer: str) -> dict[str, Any] | None:
         return None
     try:
         registry_data = load_registry_data()
-        developers = (
-            registry_data.get("developers", [])
-            if isinstance(registry_data, dict)
-            else []
-        )
+        developers = registry_data.get("developers", []) if isinstance(registry_data, dict) else []
         for entry in developers:
             if isinstance(entry, dict) and entry.get("name") == developer:
                 url_templates = {
@@ -1035,23 +948,16 @@ def _developer_api_model(developer: str) -> dict[str, Any] | None:
                 raw_links = entry.get("sponsorship_links", entry.get("links", {}))
                 links = (
                     {
-                        platform: value
-                        if value.startswith("http")
-                        else url_templates[platform].format(value)
+                        platform: value if value.startswith("http") else url_templates[platform].format(value)
                         for platform, value in raw_links.items()
-                        if isinstance(value, str)
-                        and value
-                        and (value.startswith("http") or platform in url_templates)
+                        if isinstance(value, str) and value and (value.startswith("http") or platform in url_templates)
                     }
                     if isinstance(raw_links, dict)
                     else {}
                 )
                 return {
                     "homepage": entry.get("homepage") or None,
-                    "supportLinks": [
-                        {"platform": platform, "url": url}
-                        for platform, url in links.items()
-                    ]
+                    "supportLinks": [{"platform": platform, "url": url} for platform, url in links.items()]
                     if isinstance(links, dict)
                     else [],
                 }
@@ -1161,9 +1067,7 @@ def _integration_api_model(integration: IntegrationInfo | AvailableIntegration) 
     }
 
 
-async def _get_latest_release_for_update(
-    owner: str, repo: str, remote_id: str | None = None
-) -> dict[str, Any] | None:
+async def _get_latest_release_for_update(owner: str, repo: str, remote_id: str | None = None) -> dict[str, Any] | None:
     """
     Get the latest release considering the show_beta_releases setting.
 
@@ -1246,9 +1150,7 @@ async def _refresh_version_cache(remote_id: str | None = None) -> None:
                 if release:
                     latest_version = release.get("tag_name", "")
                     current_version = integration.version or ""
-                    has_update = GitHubClient.compare_versions(
-                        current_version, latest_version
-                    )
+                    has_update = GitHubClient.compare_versions(current_version, latest_version)
 
                     # Calculate total downloads from all release assets
                     total_downloads = 0
@@ -1271,10 +1173,7 @@ async def _refresh_version_cache(remote_id: str | None = None) -> None:
                         #     current_version,
                         #     latest_version,
                         # )
-                        if (
-                            release.get("prerelease", False)
-                            and not settings.show_beta_releases
-                        ):
+                        if release.get("prerelease", False) and not settings.show_beta_releases:
                             _LOG.debug(
                                 "Skipping notification for prerelease %s (show_beta_releases disabled)",
                                 latest_version,
@@ -1302,9 +1201,7 @@ async def _refresh_version_cache(remote_id: str | None = None) -> None:
                                     notify_error,
                                 )
             except Exception as e:
-                _LOG.debug(
-                    "Failed to check version for %s: %s", integration.driver_id, e
-                )
+                _LOG.debug("Failed to check version for %s: %s", integration.driver_id, e)
 
         _cached_version_data[remote_id] = version_updates
         _version_check_timestamp[remote_id] = datetime.now().isoformat()
@@ -1319,15 +1216,11 @@ async def _refresh_version_cache(remote_id: str | None = None) -> None:
         _LOG.error("Failed to refresh version cache: %s", e)
 
 
-async def _apply_automatic_inplace_update(
-    integration: IntegrationInfo, remote_id: str
-) -> bool:
+async def _apply_automatic_inplace_update(integration: IntegrationInfo, remote_id: str) -> bool:
     """Download and apply the current release through the firmware update API."""
     client = _remote_clients.get(remote_id)
     if client and integration.bundle_driver is not None:
-        return await _install_bundle_update(
-            integration, client, automatic_remote_id=remote_id
-        )
+        return await _install_bundle_update(integration, client, automatic_remote_id=remote_id)
     if not client or not _github_client:
         raise RuntimeError("Remote or GitHub service is unavailable")
 
@@ -1341,14 +1234,11 @@ async def _apply_automatic_inplace_update(
         (
             item.get("asset_pattern")
             for item in registry
-            if item.get("driver_id") == integration.driver_id
-            or item.get("id") == integration.driver_id
+            if item.get("driver_id") == integration.driver_id or item.get("id") == integration.driver_id
         ),
         None,
     )
-    download_result = await _github_client.download_release_asset(
-        owner, repo, asset_pattern=asset_pattern
-    )
+    download_result = await _github_client.download_release_asset(owner, repo, asset_pattern=asset_pattern)
     if not download_result:
         raise RuntimeError(f"No release found for {owner}/{repo}")
 
@@ -1379,9 +1269,7 @@ async def _automatic_update_is_safe(remote_id: str) -> bool:
             error,
         )
         return False
-    if not charger.get("power_supply", False) and not charger.get(
-        "wireless_charging", False
-    ):
+    if not charger.get("power_supply", False) and not charger.get("wireless_charging", False):
         _LOG.info("[%s] Skipping automatic updates; Remote is not charging", remote_id)
         return False
     try:
@@ -1405,10 +1293,7 @@ async def _automatic_update_is_safe(remote_id: str) -> bool:
         if not isinstance(activity, dict):
             continue
         attributes = activity.get("attributes")
-        if (
-            isinstance(attributes, dict)
-            and str(attributes.get("state", "")).upper() == "ON"
-        ):
+        if isinstance(attributes, dict) and str(attributes.get("state", "")).upper() == "ON":
             running.append(activity)
     if running:
         names = [
@@ -1451,11 +1336,7 @@ async def _run_automatic_updates(remote_id: str) -> None:
     state = _operation_state_for(remote_id)
     async with _operation_lock_for(remote_id):
         if state.in_progress:
-            elapsed = (
-                time.monotonic() - state.acquired_at
-                if state.acquired_at is not None
-                else 0
-            )
+            elapsed = time.monotonic() - state.acquired_at if state.acquired_at is not None else 0
             if elapsed <= _OPERATION_LOCK_TIMEOUT:
                 _LOG.info(
                     "[%s] Skipping automatic updates; another operation is in progress",
@@ -1499,9 +1380,7 @@ async def _run_automatic_updates(remote_id: str) -> None:
                 if not await _automatic_update_is_safe(remote_id):
                     return
                 try:
-                    if not await _apply_automatic_inplace_update(
-                        integration, remote_id
-                    ):
+                    if not await _apply_automatic_inplace_update(integration, remote_id):
                         return
                     _LOG.info(
                         "[%s] Automatically updated %s",
@@ -1590,14 +1469,10 @@ async def _get_installed_integrations(
         driver_id = instance.get("driver_id", "")
         driver = driver_lookup.get(driver_id, {})
 
-        developer = driver.get("developer", {}).get("name", "") or driver.get(
-            "developer_name", ""
-        )
+        developer = driver.get("developer", {}).get("name", "") or driver.get("developer_name", "")
         home_page = driver.get("developer", {}).get("url", "")
         driver_type = driver.get("driver_type", "CUSTOM")
-        driver_name = (
-            driver.get("name", {}).get("en", driver_id) if driver else driver_id
-        )
+        driver_name = driver.get("name", {}).get("en", driver_id) if driver else driver_id
 
         # Map driver_type to our flags (official = LOCAL firmware integrations)
         is_official = driver_type == "LOCAL"
@@ -1606,7 +1481,6 @@ async def _get_installed_integrations(
 
         # Resolve registry metadata through a stable ID, with exact-name fallback.
         registry_item = _registry_item_for_driver(registry, driver_id, driver_name)
-        supports_backup = registry_item.get("supports_backup", False)
         self_managed = registry_item.get("self_managed", False)
 
         # Prefer registry author so sponsor lookup (keyed by developers[].name) matches.
@@ -1617,11 +1491,7 @@ async def _get_installed_integrations(
         if (
             not home_page
             and registry_item.get("repository")
-            or (
-                home_page
-                and "github.com" not in home_page
-                and registry_item.get("repository")
-            )
+            or (home_page and "github.com" not in home_page and registry_item.get("repository"))
         ):
             home_page = registry_item.get("repository", "")
 
@@ -1685,9 +1555,7 @@ async def _get_installed_integrations(
             _LOG.info("Integration %s in problem state: %s", info.name, info.state)
             try:
                 nm = get_notification_manager(remote_id)
-                await nm.notify_integration_error_state(
-                    driver_id, info.name, info.state
-                )
+                await nm.notify_integration_error_state(driver_id, info.name, info.state)
             except Exception as notify_error:
                 _LOG.error("Failed to send error state notification: %s", notify_error)
         elif state_upper in ("CONNECTED", "OK"):
@@ -1712,9 +1580,7 @@ async def _get_installed_integrations(
         if driver_type == "LOCAL":
             continue
 
-        developer = driver.get("developer", {}).get("name", "") or driver.get(
-            "developer_name", ""
-        )
+        developer = driver.get("developer", {}).get("name", "") or driver.get("developer_name", "")
         home_page = driver.get("developer", {}).get("url", "")
         driver_name = driver.get("name", {}).get("en", driver_id)
 
@@ -1725,7 +1591,6 @@ async def _get_installed_integrations(
 
         # Resolve registry metadata through a stable ID, with exact-name fallback.
         registry_item = _registry_item_for_driver(registry, driver_id, driver_name)
-        supports_backup = registry_item.get("supports_backup", False)
 
         # Prefer registry author so sponsor lookup (keyed by developers[].name) matches.
         if registry_item.get("author"):
@@ -1735,11 +1600,7 @@ async def _get_installed_integrations(
         if (
             not home_page
             and registry_item.get("repository")
-            or (
-                home_page
-                and "github.com" not in home_page
-                and registry_item.get("repository")
-            )
+            or (home_page and "github.com" not in home_page and registry_item.get("repository"))
         ):
             home_page = registry_item.get("repository", "")
 
@@ -1763,9 +1624,7 @@ async def _get_installed_integrations(
             official=is_official,
             external=is_external,
             configured_entities=0,
-            backup_available=backup_support_status(
-                driver.get("version", "0.0.0"), registry_item
-            )[0],
+            backup_available=backup_support_status(driver.get("version", "0.0.0"), registry_item)[0],
         )
 
         # Show cached release availability for unconfigured drivers too.
@@ -1795,8 +1654,7 @@ async def _get_installed_integrations(
                 remote_id,
                 updates=sum(bool(item.update_available) for item in integrations),
                 errors=sum(
-                    "ERROR" in (item.state or "").upper()
-                    or (item.state or "").upper() == "DISCONNECTED"
+                    "ERROR" in (item.state or "").upper() or (item.state or "").upper() == "DISCONNECTED"
                     for item in integrations
                 ),
             )
@@ -1829,9 +1687,7 @@ async def _get_available_integrations(
     installed_drivers = {}  # driver_id -> (driver_type, version)
     configured_driver_ids = {}  # driver_id -> instance_id
     driver_names: dict[str, list[tuple[str, str, str]]] = {}
-    bundled_in: dict[
-        str, str
-    ] = {}  # registry id -> name of the installed bundle containing it
+    bundled_in: dict[str, str] = {}  # registry id -> name of the installed bundle containing it
 
     if client:
         try:
@@ -1845,19 +1701,11 @@ async def _get_available_integrations(
                 # Keep exact names only as a legacy fallback when IDs differ.
                 name = driver.get("name", {}).get("en", "").strip().casefold()
                 if name:
-                    driver_names.setdefault(name, []).append(
-                        (driver_id, driver_type, version)
-                    )
-                if driver_type == "CUSTOM" and (
-                    bundle_driver := await _bundle_driver_data(client, driver)
-                ):
-                    bundle_name = _get_localized_name(
-                        bundle_driver.get("name"), driver_id, remote_id=remote_id
-                    )
+                    driver_names.setdefault(name, []).append((driver_id, driver_type, version))
+                if driver_type == "CUSTOM" and (bundle_driver := await _bundle_driver_data(client, driver)):
+                    bundle_name = _get_localized_name(bundle_driver.get("name"), driver_id, remote_id=remote_id)
                     for child in bundle_children(bundle_driver):
-                        if registry_id := _bundle_child_registry_item(
-                            registry, child
-                        ).get("id"):
+                        if registry_id := _bundle_child_registry_item(registry, child).get("id"):
                             bundled_in.setdefault(registry_id, bundle_name)
         except UnfurledError:
             pass
@@ -1882,9 +1730,7 @@ async def _get_available_integrations(
             if isinstance(value, str) and value
         }
         id_matches = [
-            driver_id
-            for driver_id in installed_drivers
-            if _canonical_integration_id(driver_id) in registry_ids
+            driver_id for driver_id in installed_drivers if _canonical_integration_id(driver_id) in registry_ids
         ]
         if len(id_matches) == 1:
             driver_id = id_matches[0]
@@ -1897,11 +1743,7 @@ async def _get_available_integrations(
         # Name fallbacks must be exact and unambiguous; partial matching aliases
         # integrations such as "Apple TV" and "Apple TV Siri Voice".
         registry_name = item.get("name", "")
-        name_matches = (
-            driver_names.get(registry_name.strip().casefold(), [])
-            if isinstance(registry_name, str)
-            else []
-        )
+        name_matches = driver_names.get(registry_name.strip().casefold(), []) if isinstance(registry_name, str) else []
         if len(name_matches) == 1:
             driver_id, driver_type, version = name_matches[0]
             is_external = driver_type == "EXTERNAL"
@@ -1934,7 +1776,6 @@ async def _get_available_integrations(
         update_available = False
         latest_version = ""
         can_update = False
-        supports_backup = item.get("supports_backup", False)
         self_managed = item.get("self_managed", False)
 
         if is_installed and not is_official:
@@ -2032,16 +1873,12 @@ async def _get_available_integrations(
         nm = get_notification_manager(remote_id)
         # Use registry IDs (not actual_driver_ids) for tracking to avoid false positives
         # when installing integrations (actual_driver_id can differ from registry id)
-        integration_data = [
-            (item.get("id", ""), item.get("name", "")) for item in registry
-        ]
+        integration_data = [(item.get("id", ""), item.get("name", "")) for item in registry]
         new_integrations = nm.update_registry_count(integration_data)
         if new_integrations:
             await nm.notify_new_integration_in_registry(new_integrations)
     except Exception as notify_error:
-        _LOG.debug(
-            "Failed to check/send new integration notification: %s", notify_error
-        )
+        _LOG.debug("Failed to check/send new integration notification: %s", notify_error)
 
     return available
 
@@ -2052,7 +1889,7 @@ async def _get_available_integrations(
 
 
 @app.route("/health")
-async def health():
+async def health() -> str:
     """Simple health check endpoint."""
     if _self_update_pending:
         return "UPDATING"
@@ -2060,7 +1897,7 @@ async def health():
 
 
 @app.route("/api/v1/registry")
-async def get_registry():
+async def get_registry() -> ResponseReturnValue:
     """Serve the integrations registry (for local development/testing)."""
     registry_path = Path(__file__).parent / "integrations-registry.json"
     if registry_path.exists():
@@ -2070,7 +1907,7 @@ async def get_registry():
 
 
 @app.route("/")
-async def index():
+async def index() -> ResponseReturnValue:
     """Keep the root URL convenient while the manager lives under /manager."""
     return redirect("/manager", 302)
 
@@ -2078,7 +1915,7 @@ async def index():
 @app.route("/manager")
 @app.route("/manager/")
 @app.route("/manager/<path:client_path>")
-async def manager_spa(client_path: str = ""):
+async def manager_spa(client_path: str = "") -> ResponseReturnValue:
     """Serve the pre-built React entry point for every client-side route."""
     entrypoint = os.path.join(STATIC_DIR, "app", "index.html")
     if not os.path.exists(entrypoint):
@@ -2093,7 +1930,7 @@ async def manager_spa(client_path: str = ""):
 
 
 @app.route("/api/v1/bootstrap")
-async def api_v1_bootstrap():
+async def api_v1_bootstrap() -> ResponseReturnValue:
     """Return app-shell state required to render the SPA."""
     active_id = get_active_remote_id()
     remotes = [
@@ -2107,9 +1944,7 @@ async def api_v1_bootstrap():
         for remote_id, config in _remote_configs.items()
     ]
     active_config = _remote_configs.get(active_id) if active_id else None
-    remote_configurator_url = (
-        f"http://{active_config.address}" if active_config else None
-    )
+    remote_configurator_url = f"http://{active_config.address}" if active_config else None
     return jsonify(
         {
             "data": {
@@ -2125,45 +1960,32 @@ async def api_v1_bootstrap():
 
 
 @app.route("/api/v1/status")
-async def api_v1_status():
+async def api_v1_status() -> ResponseReturnValue:
     """Return the active remote's connectivity state without HTML badges."""
     client = _get_active_remote_client()
     remote_id = get_active_remote_id()
     if not client or not is_remote_online(remote_id):
-        return jsonify(
-            {"data": {"online": False, "docked": None, "batteryPercent": None}}
-        )
+        return jsonify({"data": {"online": False, "docked": None, "batteryPercent": None}})
     try:
-        charger, battery = await asyncio.gather(
-            client.api.get_charger(), client.api.get_battery()
-        )
-        docked = bool(
-            charger.get("power_supply", False)
-            or charger.get("wireless_charging", False)
-        )
+        charger, battery = await asyncio.gather(client.api.get_charger(), client.api.get_battery())
+        docked = bool(charger.get("power_supply", False) or charger.get("wireless_charging", False))
         capacity = battery.get("capacity")
         return jsonify(
             {
                 "data": {
                     "online": True,
                     "docked": docked,
-                    "batteryPercent": (
-                        max(0, min(100, int(capacity)))
-                        if capacity is not None
-                        else None
-                    ),
+                    "batteryPercent": (max(0, min(100, int(capacity))) if capacity is not None else None),
                 }
             }
         )
     except Exception as e:
         _LOG.warning("Failed to get remote status: %s", e)
-        return jsonify(
-            {"data": {"online": False, "docked": None, "batteryPercent": None}}
-        )
+        return jsonify({"data": {"online": False, "docked": None, "batteryPercent": None}})
 
 
 @app.route("/api/v1/remotes/active", methods=["POST"])
-async def api_v1_set_active_remote():
+async def api_v1_set_active_remote() -> ResponseReturnValue:
     """Select an active remote without forcing a browser reload."""
     data = await request.get_json(silent=True) or {}
     remote_id = data.get("remoteId")
@@ -2177,49 +1999,41 @@ async def api_v1_set_active_remote():
 
 
 @app.route("/api/v1/integrations")
-async def api_v1_integrations():
+async def api_v1_integrations() -> ResponseReturnValue:
     """Return installed integration card data for the SPA."""
     remote_id = get_active_remote_id()
     if not _get_active_remote_client():
-        return _api_error(
-            "service_unavailable", "Integration service is not initialized", 503
-        )
+        return _api_error("service_unavailable", "Integration service is not initialized", 503)
     if not is_remote_online(remote_id):
         return _api_error("remote_offline", "The active remote is offline", 503)
     try:
         integrations = await _get_installed_integrations(remote_id)
-        return jsonify(
-            {"data": [_integration_api_model(item) for item in integrations]}
-        )
+        return jsonify({"data": [_integration_api_model(item) for item in integrations]})
     except Exception as e:
         _LOG.exception("Failed to load installed integrations")
         return _api_error("integrations_unavailable", str(e), 502)
 
 
 @app.route("/api/v1/catalog/integrations")
-async def api_v1_catalog_integrations():
+async def api_v1_catalog_integrations() -> ResponseReturnValue:
     """Return catalog integration card data for the SPA."""
     remote_id = get_active_remote_id()
     if remote_id and not is_remote_online(remote_id):
         return _api_error("remote_offline", "The active remote is offline", 503)
     try:
         integrations = await _get_available_integrations(remote_id)
-        return jsonify(
-            {"data": [_integration_api_model(item) for item in integrations]}
-        )
+        return jsonify({"data": [_integration_api_model(item) for item in integrations]})
     except Exception as e:
         _LOG.exception("Failed to load available integrations")
         return _api_error("catalog_unavailable", str(e), 502)
 
 
 @app.route("/api/v1/integrations/refresh", methods=["POST"])
-async def api_v1_refresh_integrations():
+async def api_v1_refresh_integrations() -> ResponseReturnValue:
     """Refresh the version cache used by installed and catalog lists."""
     client = _get_active_remote_client()
     if not client or not _github_client:
-        return _api_error(
-            "service_unavailable", "Integration service is not initialized", 503
-        )
+        return _api_error("service_unavailable", "Integration service is not initialized", 503)
     try:
         await _refresh_version_cache(get_active_remote_id())
         return jsonify({"data": {"refreshed": True}})
@@ -2233,10 +2047,8 @@ async def api_v1_refresh_integrations():
 # =============================================================================
 
 
-@app.route(
-    "/api/v1/integrations/<driver_id>/setup", methods=["GET", "POST", "PUT", "DELETE"]
-)
-async def api_v1_integration_setup(driver_id: str):
+@app.route("/api/v1/integrations/<driver_id>/setup", methods=["GET", "POST", "PUT", "DELETE"])
+async def api_v1_integration_setup(driver_id: str) -> ResponseReturnValue:
     """Expose unfurled's integration setup lifecycle to the SPA."""
     client = _get_active_remote_client()
     remote_id = get_active_remote_id()
@@ -2264,9 +2076,7 @@ async def api_v1_integration_setup(driver_id: str):
                         "driverId": driver_id,
                         "driverName": presenter.text(definition.name, driver_id),
                         "setupDataSchema": presenter.page(definition.setup_data_schema),
-                        "activeSetup": presenter.result(active_setup)
-                        if active_setup
-                        else None,
+                        "activeSetup": presenter.result(active_setup) if active_setup else None,
                     }
                 }
             )
@@ -2289,9 +2099,7 @@ async def api_v1_integration_setup(driver_id: str):
             payload = await request.get_json(silent=True) or {}
             if "inputValues" in payload:
                 input_values = payload.get("inputValues")
-                result = await setup.submit(
-                    input_values if isinstance(input_values, dict) else {}
-                )
+                result = await setup.submit(input_values if isinstance(input_values, dict) else {})
             elif "confirm" in payload:
                 result = await setup.confirm(bool(payload.get("confirm")))
             else:
@@ -2310,7 +2118,7 @@ async def api_v1_integration_setup(driver_id: str):
 
 
 @app.route("/api/v1/integrations/<driver_id>/setup/status")
-async def api_v1_integration_setup_status(driver_id: str):
+async def api_v1_integration_setup_status(driver_id: str) -> ResponseReturnValue:
     """Poll setup status through the active unfurled Remote."""
     client = _get_active_remote_client()
     remote_id = get_active_remote_id()
@@ -2331,7 +2139,7 @@ async def api_v1_integration_setup_status(driver_id: str):
     "/api/v1/integrations/<driver_id>/setup/entities",
     methods=["GET", "POST", "DELETE"],
 )
-async def api_v1_integration_setup_entities(driver_id: str):
+async def api_v1_integration_setup_entities(driver_id: str) -> ResponseReturnValue:
     """List, configure, and remove entities through unfurled's setup session."""
     client = _get_active_remote_client()
     remote_id = get_active_remote_id()
@@ -2342,21 +2150,15 @@ async def api_v1_integration_setup_entities(driver_id: str):
     presenter = SetupPresenter(_active_remote_locale())
     try:
         if request.method == "GET":
-            setup = client.integrations.setup(
-                driver_id, request.args.get("instanceId") or None
-            )
+            setup = client.integrations.setup(driver_id, request.args.get("instanceId") or None)
             integration_id = await setup.resolve_instance()
             return jsonify(
                 {
                     "data": {
                         "integrationId": integration_id,
-                        "availableEntities": [
-                            presenter.entity(entity)
-                            for entity in await setup.available_entities()
-                        ],
+                        "availableEntities": [presenter.entity(entity) for entity in await setup.available_entities()],
                         "configuredEntities": [
-                            presenter.entity(entity)
-                            for entity in await setup.configured_entities()
+                            presenter.entity(entity) for entity in await setup.configured_entities()
                         ],
                     }
                 }
@@ -2369,14 +2171,8 @@ async def api_v1_integration_setup_entities(driver_id: str):
                 "entity_ids_required",
                 "entityIds must be an array of available entity identifiers",
             )
-        entity_ids = [
-            entity_id
-            for entity_id in raw_entity_ids
-            if isinstance(entity_id, str) and entity_id
-        ]
-        setup = client.integrations.setup(
-            driver_id, str(payload["instanceId"]) if payload.get("instanceId") else None
-        )
+        entity_ids = [entity_id for entity_id in raw_entity_ids if isinstance(entity_id, str) and entity_id]
+        setup = client.integrations.setup(driver_id, str(payload["instanceId"]) if payload.get("instanceId") else None)
         integration_id = await setup.resolve_instance()
         if request.method == "DELETE":
             removed_ids = await setup.remove_entities(entity_ids)
@@ -2409,7 +2205,7 @@ async def api_v1_integration_setup_entities(driver_id: str):
 
 
 @app.route("/api/v1/stats/installed-count")
-async def get_installed_count():
+async def get_installed_count() -> ResponseReturnValue:
     """Get the count of installed integrations.
 
     Counts drivers where:
@@ -2433,23 +2229,15 @@ async def get_installed_count():
 
 
 @app.route("/api/v1/stats/updates-count")
-async def get_updates_count():
+async def get_updates_count() -> ResponseReturnValue:
     """Get the count of integrations with available updates."""
     remote_id = get_active_remote_id()
-    if (
-        not _get_active_remote_client()
-        or not _github_client
-        or not is_remote_online(remote_id)
-    ):
+    if not _get_active_remote_client() or not _github_client or not is_remote_online(remote_id):
         return jsonify({"data": {"count": 0}})
 
     try:
         integrations = await _get_installed_integrations(remote_id)
-        count = sum(
-            1
-            for i in integrations
-            if i.update_available and not i.official and not i.external
-        )
+        count = sum(1 for i in integrations if i.update_available and not i.official and not i.external)
         return jsonify({"data": {"count": count}})
     except Exception as e:
         _LOG.error("Failed to get updates count: %s", e)
@@ -2457,19 +2245,15 @@ async def get_updates_count():
 
 
 @app.route("/api/v1/integration-instances/<instance_id>")
-async def get_integration_detail(instance_id: str):
+async def get_integration_detail(instance_id: str) -> ResponseReturnValue:
     """Get one installed integration by instance ID as JSON."""
     if not _get_active_remote_client():
-        return _api_error(
-            "service_unavailable", "Integration service is not initialized", 503
-        )
+        return _api_error("service_unavailable", "Integration service is not initialized", 503)
 
     try:
         # Find the integration in the list
         integrations = await _get_installed_integrations(get_active_remote_id())
-        integration = next(
-            (i for i in integrations if i.instance_id == instance_id), None
-        )
+        integration = next((i for i in integrations if i.instance_id == instance_id), None)
         if integration:
             return jsonify({"data": _integration_api_model(integration)})
         return _api_error("integration_not_found", "Integration was not found", 404)
@@ -2479,16 +2263,12 @@ async def get_integration_detail(instance_id: str):
 
 
 @app.route("/api/v1/integrations/<driver_id>")
-async def get_integration_card(driver_id: str):
+async def get_integration_card(driver_id: str) -> ResponseReturnValue:
     """Return one integration's data for client-controlled reconnect polling."""
     remote_id = get_active_remote_id()
     integrations = await _get_installed_integrations(remote_id)
     integration = next(
-        (
-            i
-            for i in integrations
-            if i.driver_id == driver_id or i.instance_id == driver_id
-        ),
+        (i for i in integrations if i.driver_id == driver_id or i.instance_id == driver_id),
         None,
     )
     if not integration:
@@ -2496,9 +2276,7 @@ async def get_integration_card(driver_id: str):
     return jsonify({"data": _integration_api_model(integration)})
 
 
-async def _updated_integration_response(
-    integration: IntegrationInfo, remote_id: str | None
-):
+async def _updated_integration_response(integration: IntegrationInfo, remote_id: str | None) -> ResponseReturnValue:
     """The card of an integration that was just updated in place."""
     # Do not leave the just-updated driver's stale release record in the
     # cache while the fuller background refresh runs. Otherwise the SPA's
@@ -2515,8 +2293,7 @@ async def _updated_integration_response(
         (
             item
             for item in await _get_installed_integrations(remote_id)
-            if item.driver_id == integration.driver_id
-            or item.instance_id == integration.instance_id
+            if item.driver_id == integration.driver_id or item.instance_id == integration.instance_id
         ),
         integration,
     )
@@ -2531,7 +2308,7 @@ async def _updated_integration_response(
 
 
 @app.route("/api/v1/integrations/<driver_id>/update", methods=["POST"])
-async def update_integration_inplace(driver_id: str):
+async def update_integration_inplace(driver_id: str) -> ResponseReturnValue:
     """
     Update an integration in-place using the firmware 2.9.3+ update flag.
 
@@ -2554,33 +2331,23 @@ async def update_integration_inplace(driver_id: str):
     _form = await request.form
     version = request.args.get("version") or _form.get("version")
 
-    if conflict := await _try_acquire_operation_lock(
-        f"update-inplace {driver_id}", remote_id
-    ):
+    if conflict := await _try_acquire_operation_lock(f"update-inplace {driver_id}", remote_id):
         return conflict
 
     try:
         async with asyncio.timeout(_UPDATE_OPERATION_TIMEOUT):
             integrations = await _get_installed_integrations(remote_id)
             integration = next(
-                (
-                    i
-                    for i in integrations
-                    if i.driver_id == driver_id or i.instance_id == driver_id
-                ),
+                (i for i in integrations if i.driver_id == driver_id or i.instance_id == driver_id),
                 None,
             )
 
             # Also search by instance_id (driver_id arg may actually be an instance_id)
             if not integration:
-                integration = next(
-                    (i for i in integrations if i.instance_id == driver_id), None
-                )
+                integration = next((i for i in integrations if i.instance_id == driver_id), None)
 
             if not integration:
-                return jsonify(
-                    {"status": "error", "message": "Integration not found"}
-                ), 404
+                return jsonify({"status": "error", "message": "Integration not found"}), 404
 
             if integration.official:
                 return jsonify(
@@ -2597,15 +2364,11 @@ async def update_integration_inplace(driver_id: str):
                         "Integration bundles are rebuilt with the latest release of each integration",
                         400,
                     )
-                _LOG.info(
-                    "Updating bundle %s through %s", integration.driver_id, BUNDLE_SITE
-                )
+                _LOG.info("Updating bundle %s through %s", integration.driver_id, BUNDLE_SITE)
                 try:
                     await _install_bundle_update(integration, client)
                 except BundleError as error:
-                    _LOG.error(
-                        "Bundle update of %s failed: %s", integration.driver_id, error
-                    )
+                    _LOG.error("Bundle update of %s failed: %s", integration.driver_id, error)
                     return _api_error("update_failed", str(error), 502)
                 return await _updated_integration_response(integration, remote_id)
 
@@ -2619,9 +2382,7 @@ async def update_integration_inplace(driver_id: str):
 
             parsed = GitHubClient.parse_github_url(integration.home_page)
             if not parsed:
-                return jsonify(
-                    {"status": "error", "message": "Could not parse GitHub URL"}
-                ), 400
+                return jsonify({"status": "error", "message": "Could not parse GitHub URL"}), 400
 
             owner, repo = parsed
 
@@ -2631,20 +2392,15 @@ async def update_integration_inplace(driver_id: str):
                 (
                     item
                     for item in registry
-                    if item.get("driver_id") == integration.driver_id
-                    or item.get("id") == integration.driver_id
+                    if item.get("driver_id") == integration.driver_id or item.get("id") == integration.driver_id
                 ),
                 None,
             )
-            asset_pattern = (
-                registry_entry.get("asset_pattern") if registry_entry else None
-            )
+            asset_pattern = registry_entry.get("asset_pattern") if registry_entry else None
 
             # The release picker filters versions below this boundary, but an exact
             # tag can also be submitted manually. Enforce the same rule here.
-            migration_required_at = (
-                registry_entry.get("migration_required_at") if registry_entry else None
-            )
+            migration_required_at = registry_entry.get("migration_required_at") if registry_entry else None
             if version and migration_required_at:
                 try:
                     selected_version = Version(version.lstrip("v"))
@@ -2655,24 +2411,16 @@ async def update_integration_inplace(driver_id: str):
                             400,
                         )
                 except InvalidVersion:
-                    return _api_error(
-                        "invalid_version", f"Invalid version format: {version}", 400
-                    )
+                    return _api_error("invalid_version", f"Invalid version format: {version}", 400)
 
             if version:
-                _LOG.info(
-                    "In-place updating %s to version %s", integration.driver_id, version
-                )
+                _LOG.info("In-place updating %s to version %s", integration.driver_id, version)
                 download_result = await _github_client.download_release_asset(
                     owner, repo, asset_pattern=asset_pattern, version=version
                 )
             else:
-                _LOG.info(
-                    "In-place updating %s to latest version", integration.driver_id
-                )
-                download_result = await _github_client.download_release_asset(
-                    owner, repo, asset_pattern=asset_pattern
-                )
+                _LOG.info("In-place updating %s to latest version", integration.driver_id)
+                download_result = await _github_client.download_release_asset(owner, repo, asset_pattern=asset_pattern)
 
             if not download_result:
                 return jsonify(
@@ -2689,9 +2437,7 @@ async def update_integration_inplace(driver_id: str):
                     archive.size,
                 )
                 await archive.install(client.api, update=True)
-            _LOG.info(
-                "In-place update of %s completed successfully", integration.driver_id
-            )
+            _LOG.info("In-place update of %s completed successfully", integration.driver_id)
             return await _updated_integration_response(integration, remote_id)
 
     except TimeoutError:
@@ -2712,7 +2458,7 @@ async def update_integration_inplace(driver_id: str):
 
 
 @app.route("/api/v1/integrations/<driver_id>", methods=["DELETE"])
-async def delete_integration(driver_id: str):
+async def delete_integration(driver_id: str) -> ResponseReturnValue:
     """
     Delete an integration - either just the configuration or the entire integration.
 
@@ -2742,10 +2488,7 @@ async def delete_integration(driver_id: str):
         try:
             integrations = await _get_installed_integrations(remote_id)
             # Check if any integration has this instance_id and is not NOT_CONFIGURED
-            is_configured = any(
-                i.instance_id == instance_id and i.state != "NOT_CONFIGURED"
-                for i in integrations
-            )
+            is_configured = any(i.instance_id == instance_id and i.state != "NOT_CONFIGURED" for i in integrations)
         except Exception:
             pass
 
@@ -2767,9 +2510,7 @@ async def delete_integration(driver_id: str):
                 _LOG.info("Deleted driver: %s", driver_id)
             except UnfurledError as e:
                 _LOG.error("Failed to delete driver %s: %s", driver_id, e)
-                return jsonify(
-                    {"status": "error", "message": f"Failed to delete driver: {e}"}
-                ), 500
+                return jsonify({"status": "error", "message": f"Failed to delete driver: {e}"}), 500
 
         # Small delay to ensure remote has processed
         await asyncio.sleep(API_DELAY)
@@ -2781,9 +2522,7 @@ async def delete_integration(driver_id: str):
         else:
             # Configuration delete - return updated card showing unconfigured state
             integrations = await _get_installed_integrations(remote_id)
-            integration = next(
-                (i for i in integrations if i.driver_id == driver_id), None
-            )
+            integration = next((i for i in integrations if i.driver_id == driver_id), None)
 
             if integration:
                 return jsonify(
@@ -2806,7 +2545,7 @@ async def delete_integration(driver_id: str):
 
 
 @app.route("/api/v1/integrations/<driver_id>/install", methods=["POST"])
-async def install_integration(driver_id: str):
+async def install_integration(driver_id: str) -> ResponseReturnValue:
     """
     Install a new integration from the registry.
 
@@ -2834,14 +2573,10 @@ async def install_integration(driver_id: str):
     try:
         # Find the integration in the registry
         registry = load_registry()
-        integration = next(
-            (item for item in registry if item.get("id") == driver_id), None
-        )
+        integration = next((item for item in registry if item.get("id") == driver_id), None)
 
         if not integration:
-            return jsonify(
-                {"status": "error", "message": "Integration not found in registry"}
-            ), 404
+            return jsonify({"status": "error", "message": "Integration not found in registry"}), 404
 
         # Check migration boundary if version specified
         migration_required_at = integration.get("migration_required_at")
@@ -2864,9 +2599,7 @@ async def install_integration(driver_id: str):
                     ), 400
             except InvalidVersion as e:
                 _LOG.warning("Invalid version format %s: %s", version, e)
-                return jsonify(
-                    {"status": "error", "message": f"Invalid version format: {version}"}
-                ), 400
+                return jsonify({"status": "error", "message": f"Invalid version format: {version}"}), 400
 
         repo_url = integration.get("repository", "")
         if not repo_url or "github.com" not in repo_url:
@@ -2880,9 +2613,7 @@ async def install_integration(driver_id: str):
         # Parse GitHub URL
         parsed = GitHubClient.parse_github_url(repo_url)
         if not parsed:
-            return jsonify(
-                {"status": "error", "message": "Could not parse GitHub URL"}
-            ), 400
+            return jsonify({"status": "error", "message": "Could not parse GitHub URL"}), 400
 
         owner, repo = parsed
 
@@ -2905,9 +2636,7 @@ async def install_integration(driver_id: str):
             )
         else:
             _LOG.info("Installing latest version of %s", driver_id)
-            download_result = await _github_client.download_release_asset(
-                owner, repo, asset_pattern=asset_pattern
-            )
+            download_result = await _github_client.download_release_asset(owner, repo, asset_pattern=asset_pattern)
         if not download_result:
             return jsonify(
                 {
@@ -2918,17 +2647,13 @@ async def install_integration(driver_id: str):
             ), 404
 
         with download_result as archive:
-            _LOG.info(
-                "Downloaded %s (%d bytes) for install", archive.filename, archive.size
-            )
+            _LOG.info("Downloaded %s (%d bytes) for install", archive.filename, archive.size)
             await archive.install(client.api)
         _LOG.info("Installed integration %s successfully", integration.get("name"))
 
         # Return the updated integration data for the SPA.
         _cat_map = _get_category_name_map()
-        categories_list = [
-            _cat_map.get(c, c) for c in integration.get("categories", [])
-        ]
+        categories_list = [_cat_map.get(c, c) for c in integration.get("categories", [])]
         integration_obj = AvailableIntegration(
             driver_id=driver_id,
             name=integration.get("name", driver_id),
@@ -2970,7 +2695,7 @@ async def install_integration(driver_id: str):
 
 
 @app.route("/api/v1/operations/lock")
-async def get_operation_lock_status():
+async def get_operation_lock_status() -> ResponseReturnValue:
     """Return whether an install/update operation is currently in progress."""
     remote_id = get_active_remote_id()
     state = _operation_state_for(remote_id)
@@ -2981,16 +2706,14 @@ async def get_operation_lock_status():
 
 
 @app.route("/api/v1/operations/lock/release", methods=["POST"])
-async def release_operation_lock():
+async def release_operation_lock() -> ResponseReturnValue:
     """Manually release a stuck operation lock."""
     remote_id = get_active_remote_id()
     state = _operation_state_for(remote_id)
     async with _operation_lock_for(remote_id):
         was_locked = state.in_progress
         elapsed = (
-            round(time.monotonic() - state.acquired_at)
-            if state.in_progress and state.acquired_at is not None
-            else None
+            round(time.monotonic() - state.acquired_at) if state.in_progress and state.acquired_at is not None else None
         )
         state.in_progress = False
         state.acquired_at = None
@@ -3003,7 +2726,7 @@ async def release_operation_lock():
 
 
 @app.route("/api/v1/backups", methods=["POST"])
-async def backup_all():
+async def backup_all() -> ResponseReturnValue:
     """
     Backup all custom integrations' configurations.
 
@@ -3014,9 +2737,7 @@ async def backup_all():
         return jsonify({"status": "error", "message": "Service not initialized"}), 500
 
     try:
-        results = await backup_all_integrations(
-            client.api, remote_id=get_active_remote_id()
-        )
+        results = await backup_all_integrations(client.api, remote_id=get_active_remote_id())
         successful = sum(1 for v in results.values() if v)
         failed = sum(1 for v in results.values() if not v)
 
@@ -3035,7 +2756,7 @@ async def backup_all():
 
 
 @app.route("/api/v1/integrations/<driver_id>/backup", methods=["POST"])
-async def backup_single(driver_id: str):
+async def backup_single(driver_id: str) -> ResponseReturnValue:
     """
     Backup a single integration's configuration.
 
@@ -3071,7 +2792,7 @@ async def backup_single(driver_id: str):
 
 
 @app.route("/api/v1/release-notes/unavailable/<version>")
-async def get_release_notes_unavailable(version: str):
+async def get_release_notes_unavailable(version: str) -> ResponseReturnValue:
     """
     Return a user-friendly message when release notes cannot be fetched.
 
@@ -3085,7 +2806,7 @@ async def get_release_notes_unavailable(version: str):
 
 
 @app.route("/api/v1/release-notes/<owner>/<repo>/<version>")
-async def get_release_notes(owner: str, repo: str, version: str):
+async def get_release_notes(owner: str, repo: str, version: str) -> ResponseReturnValue:
     """
     Get release notes for a specific version as raw Markdown and metadata.
     """
@@ -3097,9 +2818,7 @@ async def get_release_notes(owner: str, repo: str, version: str):
         release = await _github_client.get_release_by_tag(owner, repo, version)
 
         if not release:
-            return _api_error(
-                "release_notes_not_found", f"Release notes not found for {version}", 404
-            )
+            return _api_error("release_notes_not_found", f"Release notes not found for {version}", 404)
 
         # Get release body (markdown)
         release_body = release.get("body", "")
@@ -3132,14 +2851,12 @@ async def get_release_notes(owner: str, repo: str, version: str):
             }
         )
     except Exception as e:
-        _LOG.error(
-            "Error loading release notes for %s/%s %s: %s", owner, repo, version, e
-        )
+        _LOG.error("Error loading release notes for %s/%s %s: %s", owner, repo, version, e)
         return _api_error("release_notes_unavailable", str(e), 502)
 
 
 @app.route("/api/v1/version-selector/<owner>/<repo>/<driver_id>")
-async def get_version_selector(owner: str, repo: str, driver_id: str):
+async def get_version_selector(owner: str, repo: str, driver_id: str) -> ResponseReturnValue:
     """
     Get version selector modal content with available releases.
 
@@ -3167,7 +2884,6 @@ async def get_version_selector(owner: str, repo: str, driver_id: str):
         migration_required_at = None
         min_compatible_version = None
         is_update = False
-        instance_id = None
 
         try:
             registry = load_registry()
@@ -3181,9 +2897,7 @@ async def get_version_selector(owner: str, repo: str, driver_id: str):
 
         # Version floor: for self-update use min_compatible_version (< filter),
         # for normal updates use migration_required_at (<= filter).
-        version_floor = (
-            min_compatible_version if is_self_update else migration_required_at
-        )
+        version_floor = min_compatible_version if is_self_update else migration_required_at
 
         # Check if this is an update (driver installed) or fresh install
         integrations = await _get_installed_integrations(get_active_remote_id())
@@ -3191,19 +2905,14 @@ async def get_version_selector(owner: str, repo: str, driver_id: str):
 
         if integration:
             is_update = True
-            instance_id = integration.instance_id
 
         # The compact card picker needs a few releases; the full selector can
         # explicitly request the complete compatible list.
         show_all = request.args.get("all", "").lower() in ("true", "1", "yes")
-        releases_data = await _github_client.get_releases(
-            owner, repo, limit=100 if show_all else 20
-        )
+        releases_data = await _github_client.get_releases(owner, repo, limit=100 if show_all else 20)
 
         if not releases_data:
-            return _api_error(
-                "versions_not_found", "No releases found for this integration", 404
-            )
+            return _api_error("versions_not_found", "No releases found for this integration", 404)
 
         # Filter and organize releases
         beta_releases = []
@@ -3232,9 +2941,7 @@ async def get_version_selector(owner: str, repo: str, driver_id: str):
                     floor = Version(version_floor)
                     # self-update: strict lower bound (< floor is excluded)
                     # normal update: migration boundary (<= floor is excluded)
-                    if (is_self_update and v < floor) or (
-                        not is_self_update and v <= floor
-                    ):
+                    if (is_self_update and v < floor) or (not is_self_update and v <= floor):
                         _LOG.debug(
                             "Filtering out %s (floor=%s, self_update=%s)",
                             tag_name,
@@ -3349,9 +3056,7 @@ async def _do_self_update_inplace(
             await archive.install(client.api, update=True)
         # Install accepted — remote will restart IM.  Keep _self_update_pending
         # True so /health returns "UPDATING" until the new IM process takes over.
-        _LOG.info(
-            "Self-update-inplace: install sent for %s, awaiting IM restart", version
-        )
+        _LOG.info("Self-update-inplace: install sent for %s, awaiting IM restart", version)
     except Exception as e:
         _LOG.error("Self-update-inplace background task failed: %s", e)
         # Clear flag so /health goes back to "OK" and /updating can navigate away
@@ -3361,7 +3066,7 @@ async def _do_self_update_inplace(
 
 
 @app.route("/api/v1/self-update/inplace", methods=["POST"])
-async def self_update_inplace():
+async def self_update_inplace() -> ResponseReturnValue:
     """
     Update Integration Manager in-place using the firmware 2.9.3+ update flag.
 
@@ -3380,14 +3085,14 @@ async def self_update_inplace():
     payload = await request.get_json(silent=True) or {}
     version = payload.get("version") or request.args.get("version")
     if not version:
-        return jsonify(
-            {"status": "error", "message": "version parameter is required"}
-        ), 400
+        return jsonify({"status": "error", "message": "version parameter is required"}), 400
 
     if not version.startswith("v"):
         version = f"v{version}"
 
     remote_id = get_active_remote_id()
+    if not remote_id:
+        return _api_error("remote_unavailable", "No active Remote is configured", 503)
     if _inplace_upgrade_available(remote_id) is not True:
         return _inplace_upgrade_error()
     if conflict := await _try_acquire_operation_lock("self-update", remote_id):
@@ -3438,7 +3143,7 @@ async def self_update_inplace():
 
 
 @app.route("/api/v1/versions/check", methods=["POST"])
-async def check_versions():
+async def check_versions() -> ResponseReturnValue:
     """
     Manually trigger a version check for all installed integrations.
 
@@ -3478,15 +3183,11 @@ async def check_versions():
                     continue
 
                 owner, repo = parsed
-                release = await _get_latest_release_for_update(
-                    owner, repo, get_active_remote_id()
-                )
+                release = await _get_latest_release_for_update(owner, repo, get_active_remote_id())
                 if release:
                     latest_version = release.get("tag_name", "")
                     current_version = integration.version or ""
-                    has_update = GitHubClient.compare_versions(
-                        current_version, latest_version
-                    )
+                    has_update = GitHubClient.compare_versions(current_version, latest_version)
                     version_updates[integration.driver_id] = {
                         "name": integration.name,
                         "current": current_version,
@@ -3503,10 +3204,7 @@ async def check_versions():
                         #     current_version,
                         #     latest_version,
                         # )
-                        if (
-                            release.get("prerelease", False)
-                            and not settings.show_beta_releases
-                        ):
+                        if release.get("prerelease", False) and not settings.show_beta_releases:
                             _LOG.debug(
                                 "Skipping notification for prerelease %s (show_beta_releases disabled)",
                                 latest_version,
@@ -3534,9 +3232,7 @@ async def check_versions():
                                     notify_error,
                                 )
             except Exception as e:
-                _LOG.debug(
-                    "Failed to check version for %s: %s", integration.driver_id, e
-                )
+                _LOG.debug("Failed to check version for %s: %s", integration.driver_id, e)
 
         if remote_id:
             _cached_version_data[remote_id] = version_updates
@@ -3562,15 +3258,13 @@ async def check_versions():
 
 
 @app.route("/api/v1/versions", methods=["GET"])
-async def get_versions():
+async def get_versions() -> ResponseReturnValue:
     """Get cached version data for all integrations on the active remote."""
     remote_id = get_active_remote_id()
     return jsonify(
         {
             "data": {
-                "timestamp": _version_check_timestamp.get(remote_id)
-                if remote_id
-                else None,
+                "timestamp": _version_check_timestamp.get(remote_id) if remote_id else None,
                 "versions": _get_version_cache(remote_id),
             }
         }
@@ -3588,8 +3282,14 @@ def _is_external_runtime() -> bool:
     return not config_home or config_home.startswith("/config")
 
 
+def _active_remote_address() -> str | None:
+    remote_id = get_active_remote_id()
+    config = _remote_configs.get(remote_id) if remote_id else None
+    return config.address if config else None
+
+
 @app.route("/api/v1/settings", methods=["GET"])
-async def api_v1_get_settings():
+async def api_v1_get_settings() -> ResponseReturnValue:
     """Return settings and UI preferences for the SPA settings form."""
     return jsonify(
         {
@@ -3597,9 +3297,7 @@ async def api_v1_get_settings():
                 "settings": Settings.load(remote_id=get_active_remote_id()).to_dict(),
                 "preferences": UIPreferences.load().to_dict(),
                 "runtime": {
-                    "remoteAddress": _remote_configs.get(get_active_remote_id()).address  # ty:ignore[unresolved-attribute]
-                    if get_active_remote_id() in _remote_configs
-                    else None,
+                    "remoteAddress": _active_remote_address(),
                     "webServerPort": WEB_SERVER_PORT,
                     "external": _is_external_runtime(),
                 },
@@ -3609,15 +3307,13 @@ async def api_v1_get_settings():
 
 
 @app.route("/api/v1/settings", methods=["PUT"])
-async def api_v1_save_settings():
+async def api_v1_save_settings() -> ResponseReturnValue:
     """Persist typed JSON settings without accepting form submissions."""
     payload = await request.get_json(silent=True) or {}
     values = payload.get("settings", {})
     preferences = payload.get("preferences", {})
     if not isinstance(values, dict) or not isinstance(preferences, dict):
-        return _api_error(
-            "invalid_settings", "settings and preferences must be objects"
-        )
+        return _api_error("invalid_settings", "settings and preferences must be objects")
 
     settings = Settings.load(remote_id=get_active_remote_id())
     for field in (
@@ -3645,9 +3341,7 @@ async def api_v1_save_settings():
                 "settings": settings.to_dict(),
                 "preferences": ui_prefs.to_dict(),
                 "runtime": {
-                    "remoteAddress": _remote_configs.get(get_active_remote_id()).address  # ty:ignore[unresolved-attribute]
-                    if get_active_remote_id() in _remote_configs
-                    else None,
+                    "remoteAddress": _active_remote_address(),
                     "webServerPort": WEB_SERVER_PORT,
                     "external": _is_external_runtime(),
                 },
@@ -3657,21 +3351,17 @@ async def api_v1_save_settings():
 
 
 @app.route("/api/v1/notifications", methods=["GET"])
-async def api_v1_get_notifications():
+async def api_v1_get_notifications() -> ResponseReturnValue:
     """Expose all notification configuration through one JSON resource."""
-    return jsonify(
-        {"data": NotificationSettings.load(remote_id=get_active_remote_id()).to_dict()}
-    )
+    return jsonify({"data": NotificationSettings.load(remote_id=get_active_remote_id()).to_dict()})
 
 
 @app.route("/api/v1/notifications", methods=["PUT"])
-async def api_v1_save_notifications():
+async def api_v1_save_notifications() -> ResponseReturnValue:
     """Save notification providers and triggers from the SPA."""
     payload = await request.get_json(silent=True)
     if not isinstance(payload, dict):
-        return _api_error(
-            "invalid_notifications", "Notification settings must be an object"
-        )
+        return _api_error("invalid_notifications", "Notification settings must be an object")
     try:
         settings = NotificationSettings._parse_settings_data(payload)
         settings.save(remote_id=get_active_remote_id())
@@ -3681,7 +3371,7 @@ async def api_v1_save_notifications():
 
 
 @app.route("/api/v1/notifications/home-assistant/test", methods=["POST"])
-async def test_home_assistant_notification():
+async def test_home_assistant_notification() -> ResponseReturnValue:
     """Send a test notification to Home Assistant."""
 
     try:
@@ -3696,7 +3386,7 @@ async def test_home_assistant_notification():
             service=data.get("service") or settings.home_assistant.service,
         )
 
-        async def send_test():
+        async def send_test() -> bool:
             return await NotificationService.send_home_assistant(
                 test_config,
                 "Integration Manager",
@@ -3719,18 +3409,16 @@ async def test_home_assistant_notification():
 
 
 @app.route("/api/v1/notifications/home-assistant/services", methods=["GET"])
-async def get_home_assistant_services():
+async def get_home_assistant_services() -> ResponseReturnValue:
     """Get available Home Assistant notify services."""
 
     try:
         settings = NotificationSettings.load(remote_id=get_active_remote_id())
 
         if not settings.home_assistant.url or not settings.home_assistant.token:
-            return jsonify(
-                {"success": False, "error": "Home Assistant URL and token required"}
-            ), 400
+            return jsonify({"success": False, "error": "Home Assistant URL and token required"}), 400
 
-        async def fetch_services():
+        async def fetch_services() -> dict[str, Any]:
             url = f"{settings.home_assistant.url.rstrip('/')}/api/services"
             headers = {
                 "Authorization": f"Bearer {settings.home_assistant.token}",
@@ -3741,7 +3429,7 @@ async def get_home_assistant_services():
                 ssl_context = _get_ssl_context()
                 connector = aiohttp.TCPConnector(ssl=ssl_context)
                 async with aiohttp.ClientSession(connector=connector) as session:
-                    async with session.get(url, headers=headers, timeout=10) as resp:  # ty:ignore[invalid-argument-type]
+                    async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=10)) as resp:  # ty:ignore[invalid-argument-type]
                         if resp.status == 200:
                             data = await resp.json()
                             # Find notify domain
@@ -3750,9 +3438,7 @@ async def get_home_assistant_services():
                                     services = domain.get("services", [])
                                     # Filter out the generic 'notify' from the list for clarity
                                     # Users can still manually type it
-                                    specific_services = [
-                                        s for s in services if s != "notify"
-                                    ]
+                                    specific_services = [s for s in services if s != "notify"]
                                     return {
                                         "success": True,
                                         "services": specific_services,
@@ -3781,7 +3467,7 @@ async def get_home_assistant_services():
 
 
 @app.route("/api/v1/notifications/webhook/test", methods=["POST"])
-async def test_webhook_notification():
+async def test_webhook_notification() -> ResponseReturnValue:
     """Send a test notification via webhook."""
 
     try:
@@ -3794,7 +3480,7 @@ async def test_webhook_notification():
             headers=settings.webhook.headers,
         )
 
-        async def send_test():
+        async def send_test() -> bool:
             return await NotificationService.send_webhook(
                 test_config,
                 "Integration Manager",
@@ -3818,7 +3504,7 @@ async def test_webhook_notification():
 
 
 @app.route("/api/v1/notifications/pushover/test", methods=["POST"])
-async def test_pushover_notification():
+async def test_pushover_notification() -> ResponseReturnValue:
     """Send a test notification via Pushover."""
 
     try:
@@ -3831,7 +3517,7 @@ async def test_pushover_notification():
             app_token=settings.pushover.app_token,
         )
 
-        async def send_test():
+        async def send_test() -> bool:
             return await NotificationService.send_pushover(
                 test_config,
                 "Integration Manager",
@@ -3854,7 +3540,7 @@ async def test_pushover_notification():
 
 
 @app.route("/api/v1/notifications/ntfy/test", methods=["POST"])
-async def test_ntfy_notification():
+async def test_ntfy_notification() -> ResponseReturnValue:
     """Send a test notification via ntfy."""
 
     try:
@@ -3868,7 +3554,7 @@ async def test_ntfy_notification():
             token=settings.ntfy.token,
         )
 
-        async def send_test():
+        async def send_test() -> bool:
             return await NotificationService.send_ntfy(
                 test_config,
                 "Integration Manager",
@@ -3892,7 +3578,7 @@ async def test_ntfy_notification():
 
 
 @app.route("/api/v1/notifications/discord/test", methods=["POST"])
-async def test_discord_notification():
+async def test_discord_notification() -> ResponseReturnValue:
     """Send a test notification via Discord."""
 
     try:
@@ -3904,7 +3590,7 @@ async def test_discord_notification():
             webhook_url=settings.discord.webhook_url,
         )
 
-        async def send_test():
+        async def send_test() -> bool:
             return await NotificationService.send_discord(
                 test_config,
                 "Integration Manager",
@@ -3932,13 +3618,13 @@ async def test_discord_notification():
 
 
 @app.route("/api/v1/logs")
-async def api_v1_logs():
+async def api_v1_logs() -> ResponseReturnValue:
     """Return manager log records as JSON."""
     return jsonify({"data": [entry.to_dict() for entry in get_log_entries()]})
 
 
 @app.route("/api/v1/logs", methods=["DELETE"])
-async def api_v1_clear_logs():
+async def api_v1_clear_logs() -> ResponseReturnValue:
     """Clear manager logs without an HTML confirmation fragment."""
     handler = get_log_handler()
     if handler:
@@ -3967,11 +3653,7 @@ def _normalize_integration_log_entry(entry: Any) -> dict[str, Any]:
     """
     normalized = dict(entry) if isinstance(entry, dict) else {"message": str(entry)}
     message = str(
-        normalized.get("message")
-        or normalized.get("msg")
-        or normalized.get("m")
-        or normalized.get("text")
-        or ""
+        normalized.get("message") or normalized.get("msg") or normalized.get("m") or normalized.get("text") or ""
     )
     match = _REMOTE_LOG_LINE.match(message)
     if match:
@@ -3982,17 +3664,10 @@ def _normalize_integration_log_entry(entry: Any) -> dict[str, Any]:
             # Journal records can carry a default debug priority in their
             # structure while the rendered line gives the real service level.
             normalized["level"] = level.lower()
-        normalized["message"] = (
-            f"{source}  {match.group('message')}" if source else match.group("message")
-        )
+        normalized["message"] = f"{source}  {match.group('message')}" if source else match.group("message")
     else:
         if not normalized.get("timestamp"):
-            normalized["timestamp"] = (
-                normalized.get("ts")
-                or normalized.get("time")
-                or normalized.get("datetime")
-                or ""
-            )
+            normalized["timestamp"] = normalized.get("ts") or normalized.get("time") or normalized.get("datetime") or ""
         if not normalized.get("message"):
             normalized["message"] = message
     if not normalized.get("priority") and normalized.get("prio") is not None:
@@ -4010,16 +3685,12 @@ def _normalize_integration_log_payload(
     structured JSON list, so retain support for both forms.
     """
     if isinstance(payload, str):
-        return [
-            _normalize_integration_log_entry(line)
-            for line in payload.splitlines()
-            if line.strip()
-        ]
+        return [_normalize_integration_log_entry(line) for line in payload.splitlines() if line.strip()]
     return [_normalize_integration_log_entry(entry) for entry in payload]
 
 
 @app.route("/api/v1/integration-logs/services")
-async def api_v1_integration_log_services():
+async def api_v1_integration_log_services() -> ResponseReturnValue:
     """List active Remote log services as JSON."""
     client = _get_active_remote_client()
     if not client or not is_remote_online(get_active_remote_id()):
@@ -4043,7 +3714,7 @@ async def api_v1_integration_log_services():
 
 
 @app.route("/api/v1/integration-logs")
-async def api_v1_integration_logs():
+async def api_v1_integration_logs() -> ResponseReturnValue:
     """Read selected Remote log services as JSON; React renders the log stream."""
     client = _get_active_remote_client()
     services = [item for item in request.args.get("services", "").split(",") if item]
@@ -4072,7 +3743,7 @@ async def api_v1_integration_logs():
 
 
 @app.route("/api/v1/integration-logs/export")
-async def download_integration_logs():
+async def download_integration_logs() -> ResponseReturnValue:
     """Download integration logs as a text file."""
     client = _get_active_remote_client()
     if not client:
@@ -4107,7 +3778,7 @@ async def download_integration_logs():
 
     try:
         if len(services) == 1:
-            log_text = await _get_active_remote_client().api.get_logs(  # ty:ignore[unresolved-attribute]
+            log_text = await client.api.get_logs(  # ty:ignore[unresolved-attribute]
                 priority=priority,
                 service=services[0],
                 limit=10000,
@@ -4121,7 +3792,7 @@ async def download_integration_logs():
             # Fetch each service as text and concatenate
             parts = []
             for svc in services:
-                svc_text = await _get_active_remote_client().api.get_logs(  # ty:ignore[unresolved-attribute]
+                svc_text = await client.api.get_logs(  # ty:ignore[unresolved-attribute]
                     priority=priority,
                     service=svc,
                     limit=10000,
@@ -4152,18 +3823,14 @@ def _get_category_name_map() -> dict[str, str]:
     try:
         data = load_registry_data()
         if isinstance(data, dict):
-            return {
-                c["id"]: c["name"]
-                for c in data.get("categories", [])
-                if "id" in c and "name" in c
-            }
+            return {c["id"]: c["name"] for c in data.get("categories", []) if "id" in c and "name" in c}
     except Exception:
         pass
     return {}
 
 
 @app.route("/api/v1/system-messages")
-async def api_v1_system_messages():
+async def api_v1_system_messages() -> ResponseReturnValue:
     """Return messages as text data; React owns the message presentation."""
     try:
         service = get_system_messages_service()
@@ -4172,7 +3839,7 @@ async def api_v1_system_messages():
         if unread and request.args.get("markRead", "true").lower() != "false":
             service.mark_messages_as_read([message.id for message in unread])
 
-        def serialize(message):
+        def serialize(message: SystemMessage) -> dict[str, Any]:
             return {
                 "id": message.id,
                 "date": message.date,
@@ -4195,20 +3862,18 @@ async def api_v1_system_messages():
 
 
 @app.route("/api/v1/system-messages/refresh", methods=["POST"])
-async def api_v1_refresh_system_messages():
+async def api_v1_refresh_system_messages() -> ResponseReturnValue:
     """Refresh message data without instructing the browser to reload."""
     try:
         if not get_system_messages_service().fetch_from_github():
-            return _api_error(
-                "message_refresh_failed", "Failed to fetch system messages", 502
-            )
+            return _api_error("message_refresh_failed", "Failed to fetch system messages", 502)
         return jsonify({"data": {"refreshed": True}})
     except Exception as e:
         return _api_error("message_refresh_failed", str(e), 500)
 
 
 @app.route("/api/v1/diagnostics/system-update", methods=["POST"])
-async def api_v1_system_update_check():
+async def api_v1_system_update_check() -> ResponseReturnValue:
     """Check firmware update status with the v1 JSON envelope."""
     client = _get_active_remote_client()
     if not client:
@@ -4222,7 +3887,7 @@ async def api_v1_system_update_check():
 
 
 @app.route("/api/v1/diagnostics/system-update/status")
-async def api_v1_system_update_status():
+async def api_v1_system_update_status() -> ResponseReturnValue:
     """Return firmware update progress without exposing the Remote WebSocket."""
     remote_id = get_active_remote_id()
     client = _get_active_remote_client()
@@ -4244,13 +3909,7 @@ async def api_v1_system_update_status():
             # has completed and it begins rebooting. Treat that as terminal
             # progress rather than leaking an expected 404 to the SPA.
             await _stop_firmware_update_websocket(remote_id, client)
-            return jsonify(
-                {
-                    "data": _firmware_update_api_model(
-                        update_info, client, {"state": "DONE"}
-                    )
-                }
-            )
+            return jsonify({"data": _firmware_update_api_model(update_info, client, {"state": "DONE"})})
         await _stop_firmware_update_websocket(remote_id, client)
         return _api_error("firmware_status_failed", str(e), 502)
     except UnfurledError as e:
@@ -4259,7 +3918,7 @@ async def api_v1_system_update_status():
 
 
 @app.route("/api/v1/diagnostics/dock-firmware")
-async def api_v1_dock_firmware():
+async def api_v1_dock_firmware() -> ResponseReturnValue:
     """Return installed and available firmware for the active Remote's docks."""
     remote_id = get_active_remote_id()
     client = _get_active_remote_client()
@@ -4274,7 +3933,7 @@ async def api_v1_dock_firmware():
 
 
 @app.route("/api/v1/diagnostics/dock-firmware/<dock_id>/install", methods=["POST"])
-async def api_v1_dock_firmware_install(dock_id: str):
+async def api_v1_dock_firmware_install(dock_id: str) -> ResponseReturnValue:
     """Start firmware installation on one dock associated with the active Remote."""
     remote_id = get_active_remote_id()
     client = _get_active_remote_client()
@@ -4288,8 +3947,7 @@ async def api_v1_dock_firmware_install(dock_id: str):
             (
                 item
                 for item in docks
-                if isinstance(item, dict)
-                and str(item.get("dock_id") or item.get("entity_id") or "") == dock_id
+                if isinstance(item, dict) and str(item.get("dock_id") or item.get("entity_id") or "") == dock_id
             ),
             None,
         )
@@ -4310,7 +3968,7 @@ async def api_v1_dock_firmware_install(dock_id: str):
 
 
 @app.route("/api/v1/diagnostics/system-update/install", methods=["POST"])
-async def api_v1_system_update_install():
+async def api_v1_system_update_install() -> ResponseReturnValue:
     """Start installation of the latest available Remote firmware."""
     remote_id = get_active_remote_id()
     client = _get_active_remote_client()
@@ -4321,9 +3979,7 @@ async def api_v1_system_update_install():
     try:
         update_info = await client.api.get_system_update()
         if not _available_firmware_updates(update_info):
-            return _api_error(
-                "firmware_up_to_date", "No firmware update is available", 409
-            )
+            return _api_error("firmware_up_to_date", "No firmware update is available", 409)
         set_system_update_info(remote_id, update_info)
         await _start_firmware_update_websocket(remote_id, client)
         state = await client.system.update_firmware()
@@ -4331,9 +3987,7 @@ async def api_v1_system_update_install():
         return jsonify(
             {
                 "data": {
-                    **_firmware_update_api_model(
-                        update_info, client, {"state": state or "UPDATING"}
-                    ),
+                    **_firmware_update_api_model(update_info, client, {"state": state or "UPDATING"}),
                     "inProgress": True,
                 }
             }
@@ -4344,21 +3998,22 @@ async def api_v1_system_update_install():
 
 
 @app.route("/api/v1/diagnostics/orphaned-entities")
-async def get_orphaned_entities():
+async def get_orphaned_entities() -> ResponseReturnValue:
     """Return orphaned entities grouped by activity as JSON."""
-    if not _get_active_remote_client():
+    client = _get_active_remote_client()
+    if not client:
         return jsonify({"data": {"activities": {}}})
     if not is_remote_online(get_active_remote_id()):
         return _api_error("remote_offline", "The active remote is offline", 503)
 
     try:
         orphaned_entities = (
-            await _get_active_remote_client().helpers.find_orphaned_entities()  # ty:ignore[unresolved-attribute]
+            await client.helpers.find_orphaned_entities()  # ty:ignore[unresolved-attribute]
         )  # ty:ignore[unresolved-attribute]
         _LOG.debug("Orphaned entities data: %s", orphaned_entities)
 
         # Group entities by activity for display
-        activities = {}
+        activities: dict[str, dict[str, Any]] = {}
         for entity in orphaned_entities:
             activity_id = entity.get("activity_id")
             if not activity_id:
@@ -4371,17 +4026,13 @@ async def get_orphaned_entities():
 
             # Add localized names for entity and integration
             entity_copy = entity.copy()
-            entity_copy["localized_name"] = _get_localized_name(
-                entity.get("name"), "Unknown Entity"
-            )
+            entity_copy["localized_name"] = _get_localized_name(entity.get("name"), "Unknown Entity")
 
             # Process integration name if present
             integration = entity.get("integration")
             if integration and isinstance(integration, dict):
                 integration_copy = integration.copy()
-                integration_copy["localized_name"] = _get_localized_name(
-                    integration.get("name"), "Unknown Integration"
-                )
+                integration_copy["localized_name"] = _get_localized_name(integration.get("name"), "Unknown Integration")
                 entity_copy["integration"] = integration_copy
 
             activities[activity_id]["entities"].append(entity_copy)  # ty:ignore[unresolved-attribute]
@@ -4393,21 +4044,22 @@ async def get_orphaned_entities():
 
 
 @app.route("/api/v1/diagnostics/unused-activity-entities")
-async def get_unused_activity_entities():
+async def get_unused_activity_entities() -> ResponseReturnValue:
     """Return unused activity entities grouped by activity as JSON."""
-    if not _get_active_remote_client():
+    client = _get_active_remote_client()
+    if not client:
         return jsonify({"data": {"activities": {}}})
     if not is_remote_online(get_active_remote_id()):
         return _api_error("remote_offline", "The active remote is offline", 503)
 
     try:
         unused = (
-            await _get_active_remote_client().helpers.find_unused_activity_entities()  # ty:ignore[unresolved-attribute]
+            await client.helpers.find_unused_activity_entities()  # ty:ignore[unresolved-attribute]
         )  # ty:ignore[unresolved-attribute]
         _LOG.debug("Unused activity entities data: %s", unused)
 
         # Group by activity for display
-        activities = {}
+        activities: dict[str, dict[str, Any]] = {}
         for entity in unused:
             activity_id = entity.get("activity_id")
             if not activity_id:
@@ -4419,15 +4071,11 @@ async def get_unused_activity_entities():
                     "entities": [],
                 }
             entity_copy = entity.copy()
-            entity_copy["localized_name"] = _get_localized_name(
-                entity.get("name"), "Unknown Entity"
-            )
+            entity_copy["localized_name"] = _get_localized_name(entity.get("name"), "Unknown Entity")
             integration = entity.get("integration")
             if integration and isinstance(integration, dict):
                 integration_copy = integration.copy()
-                integration_copy["localized_name"] = _get_localized_name(
-                    integration.get("name"), "Unknown Integration"
-                )
+                integration_copy["localized_name"] = _get_localized_name(integration.get("name"), "Unknown Integration")
                 entity_copy["integration"] = integration_copy
             activities[activity_id]["entities"].append(entity_copy)  # ty:ignore[unresolved-attribute]
 
@@ -4438,40 +4086,31 @@ async def get_unused_activity_entities():
 
 
 @app.route("/api/v1/diagnostics/unused-activity-entities/remove", methods=["POST"])
-async def remove_unused_activity_entity():
+async def remove_unused_activity_entity() -> ResponseReturnValue:
     """Remove one unused activity member, preserving configured Remote entities."""
     return await _remove_activity_entity(only_unused=True)
 
 
 @app.route("/api/v1/diagnostics/orphaned-entities/remove", methods=["POST"])
-async def remove_orphaned_activity_entity():
+async def remove_orphaned_activity_entity() -> ResponseReturnValue:
     """Remove one missing activity member and its broken references."""
     return await _remove_activity_entity(only_unused=False)
 
 
-async def _remove_activity_entity(*, only_unused: bool):
+async def _remove_activity_entity(*, only_unused: bool) -> ResponseReturnValue:
     """Share validation, locking and verification for activity cleanup."""
     data = await request.get_json(silent=True)
     if not isinstance(data, dict) or any(
-        not isinstance(data.get(key), str) or not data[key].strip()
-        for key in ("remoteId", "activityId", "entityId")
+        not isinstance(data.get(key), str) or not data[key].strip() for key in ("remoteId", "activityId", "entityId")
     ):
-        return _api_error(
-            "invalid_entity_selection", "remoteId, activityId and entityId are required"
-        )
+        return _api_error("invalid_entity_selection", "remoteId, activityId and entityId are required")
     remote_id = get_active_remote_id()
     if data["remoteId"] != remote_id:
-        return _api_error(
-            "remote_changed", "The selected Remote changed. Refresh and try again.", 409
-        )
+        return _api_error("remote_changed", "The selected Remote changed. Refresh and try again.", 409)
     client = _get_active_remote_client()
     if not client or not is_remote_online(remote_id):
         return _api_error("remote_offline", "The active Remote is offline", 503)
-    operation = (
-        "remove unused activity entity"
-        if only_unused
-        else "remove orphaned activity entity"
-    )
+    operation = "remove unused activity entity" if only_unused else "remove orphaned activity entity"
     if await _try_acquire_operation_lock(operation, remote_id):
         return _api_error(
             "operation_in_progress",
@@ -4486,9 +4125,7 @@ async def _remove_activity_entity(*, only_unused: bool):
             current = await client.api.get_activity(activity_id)
             included = current["options"]["included_entities"]
             if not any(
-                entity.get("entity_id") == entity_id
-                and entity.get("available") is False
-                for entity in included
+                entity.get("entity_id") == entity_id and entity.get("available") is False for entity in included
             ):
                 return _api_error(
                     "entity_not_orphaned",
@@ -4497,9 +4134,7 @@ async def _remove_activity_entity(*, only_unused: bool):
                 )
         # Unused cleanup always rechecks usage; orphan cleanup also removes
         # broken references through unfurled's explicit forced-removal option.
-        await client.helpers.remove_activity_entities(
-            activity_id, [entity_id], only_unused=only_unused
-        )
+        await client.helpers.remove_activity_entities(activity_id, [entity_id], only_unused=only_unused)
         activity = await client.api.get_activity(activity_id)
         included = activity["options"]["included_entities"]
         if any(entity.get("entity_id") == entity_id for entity in included):
@@ -4531,7 +4166,7 @@ async def _remove_activity_entity(*, only_unused: bool):
 
 
 @app.route("/api/v1/diagnostics/orphaned-ir-codesets")
-async def get_orphaned_ir_codesets():
+async def get_orphaned_ir_codesets() -> ResponseReturnValue:
     """Return orphaned custom IR codesets as JSON."""
     client = _get_active_remote_client()
     if not client:
@@ -4550,7 +4185,7 @@ async def get_orphaned_ir_codesets():
 
 
 @app.route("/api/v1/diagnostics/ir-codesets/<device_id>", methods=["DELETE"])
-async def delete_ir_codeset(device_id: str):
+async def delete_ir_codeset(device_id: str) -> ResponseReturnValue:
     """Delete a custom IR codeset."""
     client = _get_active_remote_client()
     if not client:
@@ -4566,9 +4201,10 @@ async def delete_ir_codeset(device_id: str):
 
 
 @app.route("/api/v1/diagnostics/ir-codesets/reassociate", methods=["POST"])
-async def reassociate_ir_codeset():
+async def reassociate_ir_codeset() -> ResponseReturnValue:
     """Create a new remote associated with a custom IR codeset."""
-    if not _get_active_remote_client():
+    client = _get_active_remote_client()
+    if not client:
         return _api_error("remote_unavailable", "Not connected to remote", 503)
 
     try:
@@ -4582,12 +4218,10 @@ async def reassociate_ir_codeset():
         remote_name = data.get("remote_name")
 
         if not device_id or not remote_name:
-            return _api_error(
-                "invalid_request", "Missing device_id or remote_name", 400
-            )
+            return _api_error("invalid_request", "Missing device_id or remote_name", 400)
 
         # Create remote with custom codeset ID
-        await _get_active_remote_client().api.post_remote(  # ty:ignore[unresolved-attribute]
+        await client.api.post_remote(  # ty:ignore[unresolved-attribute]
             {"name": {"en": remote_name}, "codeset_id": device_id}
         )
 
@@ -4607,13 +4241,14 @@ async def reassociate_ir_codeset():
 
 
 @app.route("/api/v1/diagnostics/reboot", methods=["POST"])
-async def system_reboot():
+async def system_reboot() -> ResponseReturnValue:
     """Reboot the remote."""
-    if not _get_active_remote_client():
+    client = _get_active_remote_client()
+    if not client:
         return _api_error("remote_unavailable", "Not connected to remote", 503)
 
     try:
-        await _get_active_remote_client().api.post_system_command("REBOOT")  # ty:ignore[unresolved-attribute]
+        await client.api.post_system_command("REBOOT")  # ty:ignore[unresolved-attribute]
         return jsonify({"data": {"sent": True, "message": "Reboot command sent"}})
     except UnfurledError as e:
         _LOG.error("Failed to reboot remote: %s", e)
@@ -4621,13 +4256,14 @@ async def system_reboot():
 
 
 @app.route("/api/v1/diagnostics/power-off", methods=["POST"])
-async def system_power_off():
+async def system_power_off() -> ResponseReturnValue:
     """Power off the remote."""
-    if not _get_active_remote_client():
+    client = _get_active_remote_client()
+    if not client:
         return _api_error("remote_unavailable", "Not connected to remote", 503)
 
     try:
-        await _get_active_remote_client().api.post_system_command("POWER_OFF")  # ty:ignore[unresolved-attribute]
+        await client.api.post_system_command("POWER_OFF")  # ty:ignore[unresolved-attribute]
         return jsonify({"data": {"sent": True, "message": "Power off command sent"}})
     except UnfurledError as e:
         _LOG.error("Failed to power off remote: %s", e)
@@ -4635,12 +4271,10 @@ async def system_power_off():
 
 
 @app.route("/api/v1/backups")
-async def api_v1_backups():
+async def api_v1_backups() -> ResponseReturnValue:
     """List active-remote backups as data rather than a rendered list."""
     remote_id = get_active_remote_id()
-    backups = (
-        get_all_backups().get("remotes", {}).get(remote_id, {}).get("integrations", {})
-    )
+    backups = get_all_backups().get("remotes", {}).get(remote_id, {}).get("integrations", {})
     return jsonify(
         {
             "data": [
@@ -4656,7 +4290,7 @@ async def api_v1_backups():
 
 
 @app.route("/api/v1/backups/<driver_id>")
-async def api_v1_backup(driver_id: str):
+async def api_v1_backup(driver_id: str) -> ResponseReturnValue:
     """Return raw stored configuration as JSON data."""
     data = get_backup(driver_id, remote_id=get_active_remote_id())
     if data is None:
@@ -4669,13 +4303,13 @@ async def api_v1_backup(driver_id: str):
 
 
 @app.route("/api/v1/backups/<driver_id>", methods=["DELETE"])
-async def api_v1_delete_backup(driver_id: str):
+async def api_v1_delete_backup(driver_id: str) -> ResponseReturnValue:
     delete_backup(driver_id, remote_id=get_active_remote_id())
     return jsonify({"data": {"driverId": driver_id, "deleted": True}})
 
 
 @app.route("/api/v1/backups/export")
-async def download_complete_backup():
+async def download_complete_backup() -> ResponseReturnValue:
     """Download complete backup file (all integrations + settings)."""
 
     try:
@@ -4688,9 +4322,7 @@ async def download_complete_backup():
         # Ensure settings are included
         backups_data["settings"] = settings.to_dict()
 
-        notification_settings = NotificationSettings.load(
-            remote_id=get_active_remote_id()
-        )
+        notification_settings = NotificationSettings.load(remote_id=get_active_remote_id())
         backups_data["notification_settings"] = notification_settings.to_dict()
 
         # Create in-memory file for download
@@ -4710,7 +4342,7 @@ async def download_complete_backup():
 
 
 @app.route("/api/v1/backups/import", methods=["POST"])
-async def upload_complete_backup():
+async def upload_complete_backup() -> ResponseReturnValue:
     """Upload and restore complete backup file (all integrations + settings)."""
     try:
         files = await request.files
@@ -4730,9 +4362,7 @@ async def upload_complete_backup():
 
         # Validate backup structure
         if "version" not in backup_data:
-            return _api_error(
-                "invalid_backup_file", "Invalid backup file: missing version field"
-            )
+            return _api_error("invalid_backup_file", "Invalid backup file: missing version field")
 
         # Save uploaded backup temporarily and migrate if needed
         active_remote_id = get_active_remote_id()
@@ -4748,9 +4378,7 @@ async def upload_complete_backup():
                 with open(MANAGER_DATA_FILE, "w", encoding="utf-8") as f:
                     json.dump(backup_data, f, indent=2)
             except OSError as e:
-                return _api_error(
-                    "backup_save_failed", f"Failed to save backup: {e}", 500
-                )
+                return _api_error("backup_save_failed", f"Failed to save backup: {e}", 500)
 
             # Run the migration with the active remote ID
             if not migrate_v1_to_v2(target_remote_id=active_remote_id):
@@ -4792,46 +4420,31 @@ async def upload_complete_backup():
 
                 # Restore notification settings if present
                 notification_settings_data = remote_data.get("notification_settings")
-                if (
-                    isinstance(notification_settings_data, dict)
-                    and notification_settings_data
-                ):
+                if isinstance(notification_settings_data, dict) and notification_settings_data:
                     try:
-                        notification_settings = NotificationSettings.load(
-                            remote_id=active_remote_id
-                        )
+                        notification_settings = NotificationSettings.load(remote_id=active_remote_id)
 
                         # Update from backup data
                         if "home_assistant" in notification_settings_data:
                             ha_data = notification_settings_data["home_assistant"]
                             if isinstance(ha_data, dict):
-                                notification_settings.home_assistant = (
-                                    HomeAssistantNotificationConfig(**ha_data)
-                                )
+                                notification_settings.home_assistant = HomeAssistantNotificationConfig(**ha_data)
                         if "webhook" in notification_settings_data:
                             webhook_data = notification_settings_data["webhook"]
                             if isinstance(webhook_data, dict):
-                                notification_settings.webhook = (
-                                    WebhookNotificationConfig(**webhook_data)
-                                )
+                                notification_settings.webhook = WebhookNotificationConfig(**webhook_data)
                         if "pushover" in notification_settings_data:
                             pushover_data = notification_settings_data["pushover"]
                             if isinstance(pushover_data, dict):
-                                notification_settings.pushover = (
-                                    PushoverNotificationConfig(**pushover_data)
-                                )
+                                notification_settings.pushover = PushoverNotificationConfig(**pushover_data)
                         if "ntfy" in notification_settings_data:
                             ntfy_data = notification_settings_data["ntfy"]
                             if isinstance(ntfy_data, dict):
-                                notification_settings.ntfy = NtfyNotificationConfig(
-                                    **ntfy_data
-                                )
+                                notification_settings.ntfy = NtfyNotificationConfig(**ntfy_data)
                         if "discord" in notification_settings_data:
                             discord_data = notification_settings_data["discord"]
                             if isinstance(discord_data, dict):
-                                notification_settings.discord = (
-                                    DiscordNotificationConfig(**discord_data)
-                                )
+                                notification_settings.discord = DiscordNotificationConfig(**discord_data)
 
                         notification_settings.save(remote_id=active_remote_id)
                         _LOG.info("Restored notification settings from backup")
@@ -4922,9 +4535,7 @@ class WebServer:
             api_key=config.api_key,
         )
 
-    def _replace_remote_references(
-        self, remote_configs: list[RemoteConfig]
-    ) -> list[Remote]:
+    def _replace_remote_references(self, remote_configs: list[RemoteConfig]) -> list[Remote]:
         """Replace the global client map and return clients that need closing."""
         previous_clients = list(_remote_clients.values())
         _remote_clients.clear()
@@ -4944,9 +4555,7 @@ class WebServer:
         self._owned_remote_clients = list(_remote_clients.values())
         return previous_clients
 
-    async def _replace_remotes_on_server_loop(
-        self, remote_configs: list[RemoteConfig]
-    ) -> None:
+    async def _replace_remotes_on_server_loop(self, remote_configs: list[RemoteConfig]) -> None:
         """Atomically replace Remote clients and close prior aiohttp sessions."""
         previous_clients = self._replace_remote_references(remote_configs)
         await _initialize_remotes()
@@ -4964,14 +4573,10 @@ class WebServer:
         clients = self._owned_remote_clients
         if not clients:
             return
-        results = await asyncio.gather(
-            *(client.close() for client in clients), return_exceptions=True
-        )
+        results = await asyncio.gather(*(client.close() for client in clients), return_exceptions=True)
         for result in results:
             if isinstance(result, Exception):
-                _LOG.warning(
-                    "Failed to close Remote client during shutdown: %s", result
-                )
+                _LOG.warning("Failed to close Remote client during shutdown: %s", result)
 
     def _setup_directories(self) -> None:
         """Create required directories if they don't exist."""
@@ -4994,9 +4599,10 @@ class WebServer:
 
     def _run_server(self) -> None:
         """Run the Quart/Hypercorn server (called in background thread)."""
-        from hypercorn.config import Config as HypercornConfig
-        from hypercorn.asyncio import serve as hypercorn_serve
         import asyncio as _asyncio
+
+        from hypercorn.asyncio import serve as hypercorn_serve
+        from hypercorn.config import Config as HypercornConfig
 
         loop = _asyncio.new_event_loop()
         _asyncio.set_event_loop(loop)
@@ -5018,9 +4624,7 @@ class WebServer:
             config.bind = bindings
             config.loglevel = "WARNING"
             _LOG.info("Server configured, starting to serve...")
-            loop.run_until_complete(
-                hypercorn_serve(app, config, shutdown_trigger=self._shutdown_trigger)
-            )
+            loop.run_until_complete(hypercorn_serve(app, config, shutdown_trigger=self._shutdown_trigger))
         except OSError as e:
             _LOG.error("Web server OS error (port may be in use): %s", e)
         except Exception as e:
@@ -5097,9 +4701,9 @@ class WebServer:
 
         loop = getattr(self, "_loop", None)
         if loop is not None and loop.is_running():
-            asyncio.run_coroutine_threadsafe(
-                self._replace_remotes_on_server_loop(remote_configs), loop
-            ).result(timeout=10)
+            asyncio.run_coroutine_threadsafe(self._replace_remotes_on_server_loop(remote_configs), loop).result(
+                timeout=10
+            )
         else:
             # During initial setup no client session can exist yet.
             self._replace_remote_references(remote_configs)
@@ -5181,17 +4785,13 @@ class WebServer:
         try:
             # This public endpoint is deliberately a small, separately timed
             # liveness check rather than a full authenticated API operation.
-            version_info = await client.api.request(
-                "GET", "pub/version", timeout=_CONNECTIVITY_TIMEOUT
-            )
+            version_info = await client.api.request("GET", "pub/version", timeout=_CONNECTIVITY_TIMEOUT)
             set_remote_online(remote_id, True)
             probe.failure_count = 0
             probe.next_probe_at = 0.0
             if not was_online:
                 _LOG.info("[%s] Remote connectivity restored", remote_id)
-            reported_version = (
-                version_info.get("os") if isinstance(version_info, dict) else None
-            )
+            reported_version = version_info.get("os") if isinstance(version_info, dict) else None
             known_version = _remote_firmware_version(remote_id)
             if remote_id not in _remote_capabilities_ready or (
                 reported_version and known_version and reported_version != known_version
@@ -5214,12 +4814,7 @@ class WebServer:
         """Test connectivity for every configured remote and update online status."""
         remote_ids = list(_remote_clients.keys())
         if remote_ids:
-            await asyncio.gather(
-                *(
-                    self.check_connectivity(remote_id, force=force)
-                    for remote_id in remote_ids
-                )
-            )
+            await asyncio.gather(*(self.check_connectivity(remote_id, force=force) for remote_id in remote_ids))
 
     async def check_error_states(self, remote_id: str) -> None:
         """
@@ -5242,9 +4837,7 @@ class WebServer:
             await _get_installed_integrations(remote_id)
         except Exception as e:
             invalidate_integration_status(remote_id)
-            _LOG.warning(
-                "[%s] Failed to check integration error states: %s", remote_id, e
-            )
+            _LOG.warning("[%s] Failed to check integration error states: %s", remote_id, e)
 
     async def check_all_error_states(self) -> None:
         """Check integration error states for every configured remote."""
@@ -5278,9 +4871,7 @@ class WebServer:
         _LOG.debug("fetch_repository_batch: Called (runs every 15 minutes)")
 
         if not _github_client or not _sync_github_client:
-            _LOG.warning(
-                "fetch_repository_batch: GitHub client not initialized, skipping"
-            )
+            _LOG.warning("fetch_repository_batch: GitHub client not initialized, skipping")
             return
 
         try:
@@ -5300,9 +4891,7 @@ class WebServer:
                 )
                 return
 
-            _LOG.info(
-                "Repository batch fetch: Batch window open, checking for repos to update"
-            )
+            _LOG.info("Repository batch fetch: Batch window open, checking for repos to update")
 
             # Get list of all integrations from registry
             registry = load_registry()
@@ -5312,9 +4901,7 @@ class WebServer:
             # Count fresh vs stale cached repos for better logging
             fresh_count = 0
             stale_count = 0
-            valid_github_repos = (
-                0  # Count of repos with valid GitHub URLs (owner + repo)
-            )
+            valid_github_repos = 0  # Count of repos with valid GitHub URLs (owner + repo)
 
             # Collect repos that need updating (expired or missing)
             for item in registry:
@@ -5342,15 +4929,12 @@ class WebServer:
                 len(repos_to_fetch),
                 fresh_count,
                 stale_count,
-                len(repos_to_fetch)
-                - stale_count,  # Missing = total needing fetch - stale
+                len(repos_to_fetch) - stale_count,  # Missing = total needing fetch - stale
                 valid_github_repos,
             )
 
             if not repos_to_fetch:
-                _LOG.info(
-                    "Repository batch fetch: all repos up to date, no fetch needed"
-                )
+                _LOG.info("Repository batch fetch: all repos up to date, no fetch needed")
                 return
 
             # Fetch up to BATCH_SIZE repos
@@ -5429,7 +5013,7 @@ class WebServer:
             )
 
             if orphaned_entities:
-                activities = {}
+                activities: dict[str, str] = {}
                 for entity in orphaned_entities:
                     activity_id = entity.get("activity_id")
                     if not activity_id:
@@ -5437,9 +5021,7 @@ class WebServer:
 
                     if activity_id not in activities:
                         activity_name = entity.get("activity_name", {})
-                        name = _get_localized_name(
-                            activity_name, "Unknown Activity", remote_id=remote_id
-                        )
+                        name = _get_localized_name(activity_name, "Unknown Activity", remote_id=remote_id)
                         activities[activity_id] = name
 
                 if activities:
@@ -5480,9 +5062,7 @@ class WebServer:
         except UnfurledError as e:
             _LOG.warning("[%s] Failed to check for orphaned entities: %s", remote_id, e)
         except Exception as e:
-            _LOG.error(
-                "[%s] Unexpected error checking orphaned entities: %s", remote_id, e
-            )
+            _LOG.error("[%s] Unexpected error checking orphaned entities: %s", remote_id, e)
 
     def check_system_messages(self) -> None:
         """
@@ -5512,9 +5092,7 @@ class WebServer:
         """
         client = _remote_clients.get(remote_id)
         if not client:
-            _LOG.warning(
-                "[%s] Cannot perform backup - remote client not initialized", remote_id
-            )
+            _LOG.warning("[%s] Cannot perform backup - remote client not initialized", remote_id)
             return False
 
         try:
@@ -5554,9 +5132,7 @@ class WebServer:
                 total_attempted += 1
 
                 # Try to backup (with remote_id for namespacing)
-                backup_data = await backup_integration(
-                    client.api, driver_id, save_to_file=True, remote_id=remote_id
-                )
+                backup_data = await backup_integration(client.api, driver_id, save_to_file=True, remote_id=remote_id)
                 if backup_data:
                     backed_up_count += 1
                     _LOG.debug("[%s] Backed up integration: %s", remote_id, driver_id)
@@ -5568,9 +5144,7 @@ class WebServer:
                 total_attempted,
             )
 
-            return (
-                backed_up_count > 0 or total_attempted == 0
-            )  # Success if we backed up something or nothing to backup
+            return backed_up_count > 0 or total_attempted == 0  # Success if we backed up something or nothing to backup
 
         except Exception as e:
             _LOG.error("Failed to perform scheduled backup: %s", e)

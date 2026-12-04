@@ -54,9 +54,7 @@ class SetupPresenter:
             }
             if field.kind == "label":
                 item["text"] = (
-                    self.text(field.value)
-                    if isinstance(field.value, LocalizedText)
-                    else str(field.value or "")
+                    self.text(field.value) if isinstance(field.value, LocalizedText) else str(field.value or "")
                 )
             elif field.kind != "unknown":
                 item["value"] = field.value
@@ -74,8 +72,7 @@ class SetupPresenter:
                     item["regex"] = field.regex
                 if field.kind == "dropdown":
                     item["items"] = [
-                        {"id": option.id, "label": self.text(option.label, option.id)}
-                        for option in field.options
+                        {"id": option.id, "label": self.text(option.label, option.id)} for option in field.options
                     ]
             fields.append(item)
         return {
@@ -121,9 +118,7 @@ class SetupPresenter:
 def setup_api_error(error: Exception) -> SetupApiError:
     """Map library exceptions to Manager's stable REST error envelope."""
     if isinstance(error, HTTPError):
-        return SetupApiError(
-            f"core_http_{error.status_code}", error.message, error.status_code
-        )
+        return SetupApiError(f"core_http_{error.status_code}", error.message, error.status_code)
     if isinstance(error, SetupNotFound):
         return SetupApiError("setup_not_found", str(error), 404)
     if isinstance(error, SetupTimeout):
@@ -134,6 +129,4 @@ def setup_api_error(error: Exception) -> SetupApiError:
         return SetupApiError("integration_instance_ambiguous", str(error), 409)
     if isinstance(error, InvalidEntitySelection):
         return SetupApiError("entity_selection_required", str(error), 400)
-    return SetupApiError(
-        "setup_failed", str(error), 502 if isinstance(error, UnfurledError) else 500
-    )
+    return SetupApiError("setup_failed", str(error), 502 if isinstance(error, UnfurledError) else 500)

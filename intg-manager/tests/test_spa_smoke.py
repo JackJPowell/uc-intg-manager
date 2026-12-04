@@ -2,10 +2,9 @@
 
 import ast
 import json
-from pathlib import Path
 import re
 import tomllib
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = ROOT / "intg-manager" / "web_server.py"
@@ -39,20 +38,14 @@ def test_v1_routes_are_json_only_and_template_free():
 
 def test_bootstrap_exposes_the_driver_manifest_version():
     source = SERVER.read_text(encoding="utf-8")
-    settings = (ROOT / "ui" / "src" / "components" / "SettingsPage.tsx").read_text(
-        encoding="utf-8"
-    )
+    settings = (ROOT / "ui" / "src" / "components" / "SettingsPage.tsx").read_text(encoding="utf-8")
     assert 'Path("driver.json")' in source
     assert '"managerVersion": _manager_version()' in source
-    assert "managerVersion: string | null" in (
-        ROOT / "ui" / "src" / "lib" / "models.ts"
-    ).read_text(encoding="utf-8")
+    assert "managerVersion: string | null" in (ROOT / "ui" / "src" / "lib" / "models.ts").read_text(encoding="utf-8")
     assert "Integration Manager" in settings
     assert "bootstrap.data?.managerVersion" in settings
     styles = (ROOT / "ui" / "src" / "styles.css").read_text(encoding="utf-8")
-    assert (
-        ".settings-aside header>svg { width:20px; height:20px; flex:0 0 20px;" in styles
-    )
+    assert ".settings-aside header>svg { width:20px; height:20px; flex:0 0 20px;" in styles
 
 
 def test_legacy_ui_and_json_aliases_are_removed():
@@ -74,12 +67,8 @@ def test_legacy_ui_and_json_aliases_are_removed():
 
 def test_backup_capability_is_version_aware_without_legacy_restore_flow():
     source = SERVER.read_text(encoding="utf-8")
-    card = (ROOT / "ui" / "src" / "components" / "IntegrationCard.tsx").read_text(
-        encoding="utf-8"
-    )
-    backup_capabilities = (ROOT / "intg-manager" / "backup_capabilities.py").read_text(
-        encoding="utf-8"
-    )
+    card = (ROOT / "ui" / "src" / "components" / "IntegrationCard.tsx").read_text(encoding="utf-8")
+    backup_capabilities = (ROOT / "intg-manager" / "backup_capabilities.py").read_text(encoding="utf-8")
     assert "def backup_support_status" in backup_capabilities
     assert "backup_available" in source
     assert "supports_automated_backup_restore" not in source
@@ -88,15 +77,10 @@ def test_backup_capability_is_version_aware_without_legacy_restore_flow():
     assert "const canCreateBackup" in card
     assert "item.connectionState !== 'not_configured'" in card
     serializer = source[
-        source.index("def _integration_api_model") : source.index(
-            "async def _get_latest_release_for_update"
-        )
+        source.index("def _integration_api_model") : source.index("async def _get_latest_release_for_update")
     ]
     assert 'installed = integration.state.upper() != "NOT_CONFIGURED"' in serializer
-    assert (
-        '"backup": can_mutate and installed and integration.backup_available'
-        in serializer
-    )
+    assert '"backup": can_mutate and installed and integration.backup_available' in serializer
 
 
 def test_operation_and_remote_lifecycle_are_scoped_to_the_active_remote():
@@ -113,9 +97,7 @@ def test_automatic_updates_are_scheduled_and_do_not_require_backup_support():
     assert "Processing %d automatic integration update(s) sequentially" in source
     assert "can_auto_update" not in source
     auto_update_runner = source[
-        source.index("async def _run_automatic_updates") : source.index(
-            "async def _get_installed_integrations"
-        )
+        source.index("async def _run_automatic_updates") : source.index("async def _get_installed_integrations")
     ]
     assert "integration.supports_backup" not in auto_update_runner
 
@@ -127,9 +109,7 @@ def test_automatic_updates_require_charging_and_no_running_activities():
     assert "class RemoteClient" not in client_source
     assert "SyncRemoteClient" not in client_source
     safety_check = source[
-        source.index("async def _automatic_update_is_safe") : source.index(
-            "async def _run_automatic_updates"
-        )
+        source.index("async def _automatic_update_is_safe") : source.index("async def _run_automatic_updates")
     ]
     assert "await client.api.get_charger()" in safety_check
     assert "await client.api.get_activities()" in safety_check
@@ -143,20 +123,13 @@ def test_polling_operations_are_marshalled_to_the_web_server_loop():
     assert "async def run_on_server_loop" in server
     assert "asyncio.run_coroutine_threadsafe(operation, loop)" in server
     assert "await web_server.run_on_server_loop(" in device
-    assert (
-        "await ws.run_on_server_loop(ws.check_all_remote_connectivity(force=True))"
-        in driver
-    )
+    assert "await ws.run_on_server_loop(ws.check_all_remote_connectivity(force=True))" in driver
 
 
 def test_integration_lifecycle_uses_coreapi_operations():
     """Installation and configuration routes must not rely on legacy HTTP helpers."""
     source = SERVER.read_text(encoding="utf-8")
-    lifecycle = source[
-        source.index("async def update_integration_inplace") : source.index(
-            "async def check_versions"
-        )
-    ]
+    lifecycle = source[source.index("async def update_integration_inplace") : source.index("async def check_versions")]
     for operation in (
         "await archive.install(client.api",
         "delete_integration",
@@ -167,11 +140,7 @@ def test_integration_lifecycle_uses_coreapi_operations():
 
 def test_setup_routes_delegate_protocol_handling_to_unfurled():
     source = SERVER.read_text(encoding="utf-8")
-    setup_routes = source[
-        source.index("# Integration setup routes") : source.index(
-            "# API summary routes"
-        )
-    ]
+    setup_routes = source[source.index("# Integration setup routes") : source.index("# API summary routes")]
     assert "client.integrations.setup(" in setup_routes
     assert ".wait_for_update()" in setup_routes
     assert "wait_for_completion" not in source
@@ -190,16 +159,12 @@ def test_setup_routes_delegate_protocol_handling_to_unfurled():
 
 
 def test_setup_add_action_does_not_require_an_empty_device_choice():
-    modal = (
-        ROOT / "ui" / "src" / "components" / "IntegrationSetupModal.tsx"
-    ).read_text(encoding="utf-8")
+    modal = (ROOT / "ui" / "src" / "components" / "IntegrationSetupModal.tsx").read_text(encoding="utf-8")
     assert "field.id !== 'choice' || values.action !== 'add'" in modal
 
 
 def test_update_action_is_next_to_configure_and_in_its_menu():
-    card = (ROOT / "ui" / "src" / "components" / "IntegrationCard.tsx").read_text(
-        encoding="utf-8"
-    )
+    card = (ROOT / "ui" / "src" / "components" / "IntegrationCard.tsx").read_text(encoding="utf-8")
     delete_action = 'data-tooltip="Delete integration"'
     update_action = 'className="icon-action inline-update-action"'
     configure_action = 'className="card-menu action-split setup-split"'
@@ -218,9 +183,7 @@ def test_update_action_is_next_to_configure_and_in_its_menu():
 
 
 def test_integration_service_uses_current_unfurled_collection_method():
-    source = (ROOT / "intg-manager" / "integration_service.py").read_text(
-        encoding="utf-8"
-    )
+    source = (ROOT / "intg-manager" / "integration_service.py").read_text(encoding="utf-8")
     assert "get_integration_instances" not in source
     assert "await self._remote.get_integrations()" in source
 
@@ -235,22 +198,30 @@ def test_bootstrapper_and_legacy_reinstall_paths_are_removed():
     assert not (ROOT / "dev" / "build-install-bootstrapper.sh").exists()
 
 
-def test_shared_build_workflow_is_pinned_and_configures_manager_checks():
-    workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text(
-        encoding="utf-8"
-    )
+def test_shared_build_workflow_uses_versioned_reference_and_configures_manager_checks():
+    workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
     # Build commands and release policy belong to the shared workflow's tests.
-    # This repository owns the pinned caller and its integration-specific inputs.
+    # This repository owns the versioned caller and its integration-specific inputs.
     assert re.search(
-        r"^\s+uses: JackJPowell/uc-intg-build/\.github/workflows/build\.yml@[0-9a-f]{40}(?:\s+#.*)?$",
+        r"^\s+uses: JackJPowell/uc-intg-build/\.github/workflows/build\.yml@(?:[0-9a-f]{40}|v[0-9]+(?:\.[0-9]+){0,2})(?:\s+#.*)?$",
         workflow,
         re.MULTILINE,
     )
-    assert "integration-name: manager" in workflow
-    assert "entrypoint: intg-manager/driver.py" in workflow
     assert "build-frontend: true" in workflow
     assert "frontend-directory: ui" in workflow
-    assert re.search(r'^\s+run-tests: [\'"]?true[\'"]?$', workflow, re.MULTILINE)
+    # Omitted run-tests uses the shared workflow's auto mode and ci.test-group.
+    assert not re.search(r'^\s+run-tests: [\'"]?false[\'"]?$', workflow, re.MULTILINE)
+
+
+def test_shared_build_workflow_uses_standard_release_triggers_and_defaults():
+    workflow = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
+    assert "workflow_dispatch:" in workflow
+    assert re.search(r'^\s+push:\s*\n\s+tags: \[[\'"]v\*[\'"]\]', workflow, re.MULTILINE)
+    # Repository naming and conventional source paths provide these defaults.
+    assert not re.search(r"^\s+(integration-name|entrypoint):", workflow, re.MULTILINE)
+    assert (ROOT / "intg-manager" / "driver.py").is_file()
+    assert not re.search(r'^\s+dry-run: [\'"]?true[\'"]?$', workflow, re.MULTILINE)
+    assert not re.search(r'^\s+publish-docker: [\'"]?false[\'"]?$', workflow, re.MULTILINE)
 
 
 def test_shared_build_config_packages_the_spa_and_manifest_icon():
@@ -271,7 +242,7 @@ def test_shared_build_config_packages_the_spa_and_manifest_icon():
     assert (ROOT / icon_sources[0]).is_file()
     assert config["frontend"]["type-script"] == "typecheck"
     assert config["frontend"]["build-script"] == "build"
-    assert config["ci"]["test-group"] == "dev"
+    assert config["ci"]["test-group"] == "test"
     assert "intg-manager/tests" in config["ci"]["test-args"]
 
 
@@ -290,17 +261,12 @@ def test_remote_log_regex_compiles():
         node
         for node in ast.walk(tree)
         if isinstance(node, ast.Assign)
-        and any(
-            isinstance(target, ast.Name) and target.id == "_REMOTE_LOG_LINE"
-            for target in node.targets
-        )
+        and any(isinstance(target, ast.Name) and target.id == "_REMOTE_LOG_LINE" for target in node.targets)
     )
     pattern = ast.literal_eval(assignment.value.args[0])
     compiled = re.compile(pattern)
     assert compiled.match("[2026-07-27T21:27:49Z DEBUG service: ready")
-    journal = compiled.match(
-        "2026-07-30 12:27:18.259341 +00:00 core ERROR [driver] unavailable"
-    )
+    journal = compiled.match("2026-07-30 12:27:18.259341 +00:00 core ERROR [driver] unavailable")
     assert journal and journal.group("timestamp") == "2026-07-30 12:27:18.259341 +00:00"
     assert journal.group("source") == "core"
     assert journal.group("level") == "ERROR"
@@ -332,9 +298,7 @@ def test_integration_logs_accept_remote_plain_text_responses():
 def test_backup_import_applies_settings_without_restarting_the_manager():
     source = SERVER.read_text(encoding="utf-8")
     device = (ROOT / "intg-manager" / "device.py").read_text(encoding="utf-8")
-    settings = (ROOT / "ui" / "src" / "components" / "SettingsPage.tsx").read_text(
-        encoding="utf-8"
-    )
+    settings = (ROOT / "ui" / "src" / "components" / "SettingsPage.tsx").read_text(encoding="utf-8")
     assert '"restartRequired": False' in source
     assert '"settingsRestored": settings_restored' in source
     assert "Settings.load(self.identifier).shutdown_on_battery" in device
@@ -343,9 +307,7 @@ def test_backup_import_applies_settings_without_restarting_the_manager():
 
 
 def test_settings_save_has_stable_feedback():
-    settings = (ROOT / "ui" / "src" / "components" / "SettingsPage.tsx").read_text(
-        encoding="utf-8"
-    )
+    settings = (ROOT / "ui" / "src" / "components" / "SettingsPage.tsx").read_text(encoding="utf-8")
     assert "settings-save-button" in settings
     assert "Settings saved" in settings
 
@@ -360,14 +322,9 @@ def test_integration_mark_border_tracks_its_state_on_hover():
 
 def test_inplace_update_clears_stale_release_data_before_the_spa_refetches():
     server = SERVER.read_text(encoding="utf-8")
-    collection = (
-        ROOT / "ui" / "src" / "components" / "IntegrationCollection.tsx"
-    ).read_text(encoding="utf-8")
+    collection = (ROOT / "ui" / "src" / "components" / "IntegrationCollection.tsx").read_text(encoding="utf-8")
     assert "_get_version_cache(remote_id).pop(integration.driver_id, None)" in server
-    assert (
-        "void queryClient.invalidateQueries({ queryKey: [mode, 'integrations'] })"
-        in collection
-    )
+    assert "void queryClient.invalidateQueries({ queryKey: [mode, 'integrations'] })" in collection
 
 
 def test_self_update_keeps_the_stable_driver_identity_and_reconnects_the_spa():
@@ -376,9 +333,7 @@ def test_self_update_keeps_the_stable_driver_identity_and_reconnects_the_spa():
     hook = (ROOT / "git-hooks" / "pre-push").read_text(encoding="utf-8")
     server = SERVER.read_text(encoding="utf-8")
     api = (ROOT / "ui" / "src" / "lib" / "api.ts").read_text(encoding="utf-8")
-    collection = (
-        ROOT / "ui" / "src" / "components" / "IntegrationCollection.tsx"
-    ).read_text(encoding="utf-8")
+    collection = (ROOT / "ui" / "src" / "components" / "IntegrationCollection.tsx").read_text(encoding="utf-8")
 
     assert driver["driver_id"] == "intg_manager_driver"
     assert f'driver_id="{driver["driver_id"]}"' in driver_source
@@ -390,17 +345,13 @@ def test_self_update_keeps_the_stable_driver_identity_and_reconnects_the_spa():
 
 
 def test_manager_logs_are_part_of_the_mobile_navigation_list():
-    shell = (ROOT / "ui" / "src" / "components" / "AppShell.tsx").read_text(
-        encoding="utf-8"
-    )
+    shell = (ROOT / "ui" / "src" / "components" / "AppShell.tsx").read_text(encoding="utf-8")
     navigation = shell[shell.index("const navigation") : shell.index("export function")]
     assert "['/logs', 'Manager logs', BookOpen]" in navigation
 
 
 def test_installed_integrations_include_a_disconnected_attention_summary():
-    collection = (
-        ROOT / "ui" / "src" / "components" / "IntegrationCollection.tsx"
-    ).read_text(encoding="utf-8")
+    collection = (ROOT / "ui" / "src" / "components" / "IntegrationCollection.tsx").read_text(encoding="utf-8")
     assert "const attentionCount" in collection
     assert "Needs attention" in collection
     assert "setFilter('disconnected')" in collection
@@ -409,9 +360,7 @@ def test_installed_integrations_include_a_disconnected_attention_summary():
 
 def test_firmware_updates_use_unfurled_and_expose_progress_to_the_spa():
     server = SERVER.read_text(encoding="utf-8")
-    diagnostics = (
-        ROOT / "ui" / "src" / "components" / "DiagnosticsPage.tsx"
-    ).read_text(encoding="utf-8")
+    diagnostics = (ROOT / "ui" / "src" / "components" / "DiagnosticsPage.tsx").read_text(encoding="utf-8")
     api = (ROOT / "ui" / "src" / "lib" / "api.ts").read_text(encoding="utf-8")
     assert '"/api/v1/diagnostics/system-update/install"' in server
     assert '"/api/v1/diagnostics/system-update/status"' in server
@@ -437,9 +386,7 @@ def test_firmware_updates_use_unfurled_and_expose_progress_to_the_spa():
 def test_dock_firmware_is_exposed_through_unfurled_and_the_spa():
     server = SERVER.read_text(encoding="utf-8")
     api = (ROOT / "ui" / "src" / "lib" / "api.ts").read_text(encoding="utf-8")
-    diagnostics = (
-        ROOT / "ui" / "src" / "components" / "DiagnosticsPage.tsx"
-    ).read_text(encoding="utf-8")
+    diagnostics = (ROOT / "ui" / "src" / "components" / "DiagnosticsPage.tsx").read_text(encoding="utf-8")
     assert '"/api/v1/diagnostics/dock-firmware"' in server
     assert "client.api.get_docks()" in server
     assert "client.api.get_dock_update(" in server
@@ -451,11 +398,7 @@ def test_dock_firmware_is_exposed_through_unfurled_and_the_spa():
 def test_remote_heartbeats_are_bounded_concurrent_and_back_off_offline_remotes():
     server = SERVER.read_text(encoding="utf-8")
     driver = (ROOT / "intg-manager" / "driver.py").read_text(encoding="utf-8")
-    startup = server[
-        server.index("async def _startup_initialize_remotes") : server.index(
-            "@app.before_request"
-        )
-    ]
+    startup = server[server.index("async def _startup_initialize_remotes") : server.index("@app.before_request")]
     replacement = server[
         server.index("async def _replace_remotes_on_server_loop") : server.index(
             "async def _close_remote_clients_on_server_loop"
@@ -475,6 +418,12 @@ def test_remote_heartbeats_are_bounded_concurrent_and_back_off_offline_remotes()
 
 def test_backups_pass_the_unfurled_coreapi_not_the_remote_wrapper():
     source = SERVER.read_text(encoding="utf-8")
-    assert "backup_all_integrations(\n            client.api" in source
-    assert "backup_integration(\n            client.api," in source
-    assert "backup_integration(\n                    client.api," in source
+    calls = [
+        node
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in {"backup_all_integrations", "backup_integration"}
+    ]
+    assert len(calls) == 3
+    assert all(ast.unparse(call.args[0]) == "client.api" for call in calls)

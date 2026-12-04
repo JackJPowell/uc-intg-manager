@@ -7,7 +7,6 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from setup_presenter import SetupPresenter, setup_api_error  # noqa: E402
 from unfurled import (  # noqa: E402
     HTTPError,
     InputSetupAction,
@@ -20,6 +19,8 @@ from unfurled import (  # noqa: E402
     SetupState,
     SetupTimeout,
 )
+
+from setup_presenter import SetupPresenter, setup_api_error  # noqa: E402
 
 
 def test_presenter_localizes_typed_models_to_the_existing_spa_contract():

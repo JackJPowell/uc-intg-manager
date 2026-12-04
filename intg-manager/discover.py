@@ -39,8 +39,6 @@ class ManagerDiscovery(MDNSDiscovery):
             extra_data={
                 "port": service_info.port,
                 "server": service_info.server,
-                "properties": dict(service_info.properties)
-                if service_info.properties
-                else {},
+                "properties": dict(service_info.properties) if service_info.properties else {},
             },
         )

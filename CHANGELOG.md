@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+
+- Use shared build defaults to infer the integration name and entrypoint; trigger release builds on `v*` tags and keep manual dispatch for validation.
+- Align development tooling with uc-intg-demo: separate test, Ruff lint, typing, and build dependency groups; aggregate dev tools; project-aware pytest defaults and stricter mypy checks.
+
 ### Fixed
 
 - Use the Docker image's prepared Python environment explicitly at startup, so a preserved `PATH` from an older container cannot select an interpreter without the integration dependencies. Check core dependency imports during image builds. Addresses the interpreter-mismatch scenario reported in #60.

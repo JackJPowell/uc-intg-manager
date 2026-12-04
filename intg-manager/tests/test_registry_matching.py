@@ -8,7 +8,6 @@ from types import SimpleNamespace
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import web_server as ws  # noqa: E402
 from unfurled import (  # noqa: E402
     IntegrationSetupDefinition,
     LocalizedText,
@@ -18,6 +17,7 @@ from unfurled import (  # noqa: E402
     SetupTimeout,
 )
 
+import web_server as ws  # noqa: E402
 
 APPLE_TV_REGISTRY = [
     {
@@ -70,9 +70,7 @@ class _RemoteClient:
 
 
 def test_registry_metadata_prefers_canonical_ids_over_partial_name_matches():
-    match = ws._registry_item_for_driver(
-        APPLE_TV_REGISTRY, "uc_intg_appletv", "Apple TV"
-    )
+    match = ws._registry_item_for_driver(APPLE_TV_REGISTRY, "uc_intg_appletv", "Apple TV")
 
     assert match["id"] == "uc-intg-appletv"
     assert match["author"] == "Unfolded Circle"
@@ -117,9 +115,7 @@ def test_inplace_update_rejects_manual_version_at_migration_boundary(monkeypatch
     )
 
     async def request_update():
-        async with ws.app.test_request_context(
-            "/api/v1/integrations/demo_driver/update?version=v1.2.0", method="POST"
-        ):
+        async with ws.app.test_request_context("/api/v1/integrations/demo_driver/update?version=v1.2.0", method="POST"):
             response = await ws.update_integration_inplace("demo_driver")
             return response[1], await response[0].get_json()
 
@@ -157,9 +153,7 @@ def test_inplace_upgrade_flag_blocks_update_without_hiding_availability(monkeypa
     assert model["remoteFirmwareVersion"] == "2.9.2"
 
     async def request_update():
-        async with ws.app.test_request_context(
-            "/api/v1/integrations/demo/update", method="POST"
-        ):
+        async with ws.app.test_request_context("/api/v1/integrations/demo/update", method="POST"):
             response, status = await ws.update_integration_inplace("demo")
             return status, await response.get_json()
 
@@ -180,9 +174,7 @@ def test_unknown_firmware_capability_blocks_self_update(monkeypatch):
     monkeypatch.setattr(ws, "_github_client", object())
 
     async def request_update():
-        async with ws.app.test_request_context(
-            "/api/v1/self-update/inplace", method="POST", json={"version": "2.1.0"}
-        ):
+        async with ws.app.test_request_context("/api/v1/self-update/inplace", method="POST", json={"version": "2.1.0"}):
             response, status = await ws.self_update_inplace()
             return status, await response.get_json()
 
@@ -191,9 +183,7 @@ def test_unknown_firmware_capability_blocks_self_update(monkeypatch):
     assert payload["error"]["code"] == "inplace_upgrade_unavailable"
 
 
-def test_remote_initialization_warns_when_firmware_lacks_upgrade_flag(
-    caplog, monkeypatch
-):
+def test_remote_initialization_warns_when_firmware_lacks_upgrade_flag(caplog, monkeypatch):
     async def request(*_args, **_kwargs):
         return {"os": "2.9.2"}
 
@@ -244,9 +234,7 @@ def test_failed_remote_initialization_keeps_upgrade_support_unknown(monkeypatch)
 
 
 def test_automatic_updates_skip_unsupported_firmware(monkeypatch):
-    monkeypatch.setattr(
-        ws.Settings, "load", lambda **_kwargs: SimpleNamespace(auto_update=True)
-    )
+    monkeypatch.setattr(ws.Settings, "load", lambda **_kwargs: SimpleNamespace(auto_update=True))
     monkeypatch.setattr(ws, "is_remote_online", lambda _remote_id: True)
 
     async def installed(_remote_id):
@@ -277,9 +265,7 @@ def test_catalog_keeps_similarly_named_entries_distinct(monkeypatch):
 
 @pytest.mark.parametrize("configured", [True, False])
 @pytest.mark.parametrize("registry_custom", [True, False])
-def test_external_update_is_visible_without_manager_update_capability(
-    monkeypatch, configured, registry_custom
-):
+def test_external_update_is_visible_without_manager_update_capability(monkeypatch, configured, registry_custom):
     class _ExternalAPI:
         async def get_drivers(self):
             return [
@@ -309,9 +295,7 @@ def test_external_update_is_visible_without_manager_update_capability(
                 else []
             )
 
-    monkeypatch.setitem(
-        ws._remote_clients, "test-remote", SimpleNamespace(api=_ExternalAPI())
-    )
+    monkeypatch.setitem(ws._remote_clients, "test-remote", SimpleNamespace(api=_ExternalAPI()))
     monkeypatch.setitem(
         ws._cached_version_data,
         "test-remote",
@@ -381,9 +365,7 @@ def test_setup_route_uses_the_existing_remote_setup_api(monkeypatch):
     class _Remote:
         def __init__(self):
             self.integrations = _Integrations()
-            self.settings = SimpleNamespace(
-                localization=SimpleNamespace(language_code="en_GB")
-            )
+            self.settings = SimpleNamespace(localization=SimpleNamespace(language_code="en_GB"))
 
     remote = _Remote()
     monkeypatch.setattr(ws, "_get_active_remote_client", lambda: remote)
@@ -391,9 +373,7 @@ def test_setup_route_uses_the_existing_remote_setup_api(monkeypatch):
     monkeypatch.setattr(ws, "is_remote_online", lambda _remote_id: True)
 
     async def request_setup():
-        async with ws.app.test_request_context(
-            "/api/v1/integrations/demo/setup", method="GET"
-        ):
+        async with ws.app.test_request_context("/api/v1/integrations/demo/setup", method="GET"):
             response = await ws.api_v1_integration_setup("demo")
             return await response.get_json()
 
@@ -422,9 +402,7 @@ def test_setup_route_uses_the_existing_remote_setup_api(monkeypatch):
 
 
 def test_active_remote_locale_comes_from_unfurled_settings(monkeypatch):
-    remote = SimpleNamespace(
-        settings=SimpleNamespace(localization=SimpleNamespace(language_code="de_DE"))
-    )
+    remote = SimpleNamespace(settings=SimpleNamespace(localization=SimpleNamespace(language_code="de_DE")))
     monkeypatch.setattr(ws, "_get_active_remote_client", lambda: remote)
 
     assert ws._active_remote_locale() == "de_DE"
@@ -456,15 +434,11 @@ def test_setup_status_uses_unfurled_long_polling_and_surfaces_timeout(monkeypatc
     monkeypatch.setattr(ws, "is_remote_online", lambda _remote_id: True)
 
     async def request_status():
-        async with ws.app.test_request_context(
-            "/api/v1/integrations/demo/setup/status", method="GET"
-        ):
+        async with ws.app.test_request_context("/api/v1/integrations/demo/setup/status", method="GET"):
             response, status = await ws.api_v1_integration_setup_status("demo")
             return status, await response.get_json()
 
     status, payload = asyncio.run(request_status())
     assert status == 504
-    assert payload == {
-        "error": {"code": "setup_timeout", "message": "No setup update yet"}
-    }
+    assert payload == {"error": {"code": "setup_timeout", "message": "No setup update yet"}}
     assert remote.integrations.session.calls == [True]

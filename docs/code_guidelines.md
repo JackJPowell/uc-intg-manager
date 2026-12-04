@@ -1,55 +1,51 @@
 # Code Style
 
-- Code line length: 120
-- Use double quotes as default (don't mix and match for simple quoting, checked with pylint).
-- Configuration:
-    - `.pylint.rc` for pylint
-    - `setup.cfg` for flake8 and isort
+Python tooling is configured in `pyproject.toml`, following uc-intg-demo:
+Ruff targets Python 3.11 with a 120-character line length and checks E4, E7, E9,
+F and I rules. Ruff also formats Python and sorts imports. Black, isort, flake8,
+and pylint are replaced by Ruff.
 
-## Tooling
+## Dependency groups
 
-Install all code linting tools:
+- `test`: pytest and coverage.
+- `lint`: Ruff.
+- `typing`: mypy and request type stubs.
+- `build`: PyInstaller and license tooling.
+- `dev`: includes all four groups, matching the demo's development setup.
 
-```shell
-uv sync --locked
-```
+Install the locked development environment with `uv sync --locked`.
+To add a tool, use `uv add --group test TOOL`, `uv add --group lint TOOL`,
+`uv add --group typing TOOL`, or `uv add --group build TOOL`, and commit both
+`pyproject.toml` and `uv.lock`. Use `uv add LIBRARY` for runtime dependencies.
 
-### Verify
+## Checks
 
-CI runs pytest and mypy alongside UI checks. Run these locally:
-
-```shell
-uv run --locked pytest intg-manager/tests -q
-uv run --locked mypy intg-manager
-```
-
-Additional style checks:
+Run the same checks as the shared workflow:
 
 ```shell
-uv run --locked python -m pylint intg-manager
-uv run --locked python -m flake8 intg-manager --count --show-source --statistics
-uv run --locked python -m isort intg-manager/. --check --verbose
-uv run --locked python -m black intg-manager --check --verbose --line-length 120
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked mypy
+uv run --locked pytest
 ```
 
-Linting integration in PyCharm/IntelliJ IDEA:
-1. Install plugin [Pylint](https://plugins.jetbrains.com/plugin/11084-pylint)
-2. Open Pylint window and run a scan: `Check Module` or `Check Current File`
+Pytest discovers `intg-manager/tests` and adds `intg-manager` to its import path.
+Mypy checks application source in `intg-manager`; the nested test directory is
+excluded to mirror the demo's separation of application and test code. Application
+functions require annotations, untyped function bodies are checked, and unused
+ignores are reported. The pinned UC libraries are analyzed from source because
+they do not advertise their inline types with `py.typed` markers.
 
-### Format Code
-```shell
-uv run --locked python -m black intg-manager --line-length 120
-```
+CI can install individual groups with `uv run --locked --no-dev --group GROUP`.
+Production Docker images continue to install runtime dependencies only.
+Development images include all dev tools and must be rebuilt when dependencies change.
 
-PyCharm/IntelliJ IDEA integration:
-1. Go to `Preferences or Settings -> Tools -> Black`
-2. Configure:
-- Python interpreter
-- Use Black formatter: `On code reformat` & optionally `On save`
-- Arguments: `--line-length 120`
-
-### Sort Imports
+## Formatting
 
 ```shell
-uv run --locked python -m isort intg-manager/.
+uv run --locked ruff check --select I --fix .
+uv run --locked ruff format .
 ```
+
+Configure editors to use Ruff for formatting and import organization, and select
+the project's `.venv/bin/python` interpreter for Python tooling.

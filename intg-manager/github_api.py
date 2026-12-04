@@ -14,8 +14,9 @@ from typing import Any
 
 import aiohttp
 import certifi
-from const import GITHUB_API_BASE
 from packaging.version import InvalidVersion, Version
+
+from const import GITHUB_API_BASE
 
 _PRE_RELEASE_PATTERN = re.compile(
     r"(?:[-._]|(?<=\d))(alpha|beta|preview|pre|rc|dev|a|b)\.?(\d*)(?![A-Za-z])",
@@ -168,9 +169,7 @@ class GitHubClient:
                     _LOG.warning("GitHub API rate limit exceeded")
                     return None
                 if response.status >= 400:
-                    _LOG.warning(
-                        "GitHub API error %d for %s/%s", response.status, owner, repo
-                    )
+                    _LOG.warning("GitHub API error %d for %s/%s", response.status, owner, repo)
                     return None
                 return await response.json()
         except aiohttp.ClientError as e:
@@ -233,9 +232,7 @@ class GitHubClient:
             return release.get("tag_name")
         return None
 
-    async def check_update_available(
-        self, home_page: str, current_version: str
-    ) -> tuple[bool, str | None]:
+    async def check_update_available(self, home_page: str, current_version: str) -> tuple[bool, str | None]:
         """
         Check if an update is available for an integration.
 

@@ -12,6 +12,8 @@ import asyncio
 import logging
 import os
 
+from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, get_config_path
+
 import device as _device_module
 from const import RemoteConfig
 from data_migration import migrate
@@ -21,7 +23,6 @@ from log_handler import setup_log_handler
 from manager_sensor import IntegrationsWithErrorsSensor, UpdatesAvailableSensor
 from manager_webview import IntegrationManagerWebView
 from setup import RemoteSetupFlow
-from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, get_config_path
 
 _LOG = logging.getLogger(__name__)
 
@@ -60,9 +61,7 @@ class IntegrationManagerDriver(BaseIntegrationDriver):
         await asyncio.sleep(delay)
         ws = _device_module._web_server_instance
         if ws and ws.is_running:
-            _LOG.debug(
-                "Rechecking connectivity for all remotes after connect/exit-standby"
-            )
+            _LOG.debug("Rechecking connectivity for all remotes after connect/exit-standby")
             await ws.run_on_server_loop(ws.check_all_remote_connectivity(force=True))
 
     async def on_r2_disconnect_cmd(self) -> None:
@@ -74,7 +73,7 @@ class IntegrationManagerDriver(BaseIntegrationDriver):
         self._disconnect_owner_only("Enter standby event")
 
 
-async def main():
+async def main() -> None:
     """Start the Integration Manager driver."""
     logging.basicConfig()
 

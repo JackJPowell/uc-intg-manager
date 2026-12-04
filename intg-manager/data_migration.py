@@ -138,9 +138,7 @@ def migrate(target_remote_id: str | None = None) -> bool:
 
         # Move registry tracking to shared
         last_registry_count = notification_settings.pop("_last_registry_count", None)
-        known_integration_ids = notification_settings.pop(
-            "_known_integration_ids", None
-        )
+        known_integration_ids = notification_settings.pop("_known_integration_ids", None)
 
         v2_data["shared"]["notification_settings"] = notification_settings
         _LOG.debug("Migrated notification_settings to shared.notification_settings")
@@ -156,9 +154,7 @@ def migrate(target_remote_id: str | None = None) -> bool:
     # Migrate notification_state (per-remote in v2.0)
     if "notification_state" in data:
         v2_data["remotes"][remote_id]["notification_state"] = data["notification_state"]
-        _LOG.debug(
-            "Migrated notification_state to remotes.%s.notification_state", remote_id
-        )
+        _LOG.debug("Migrated notification_state to remotes.%s.notification_state", remote_id)
 
     # Migrate integrations (per-remote in v2.0)
     if "integrations" in data:
@@ -168,9 +164,7 @@ def migrate(target_remote_id: str | None = None) -> bool:
     # Migrate backup_timestamp (per-remote in v2.0)
     if "backup_timestamp" in data:
         v2_data["remotes"][remote_id]["backup_timestamp"] = data["backup_timestamp"]
-        _LOG.debug(
-            "Migrated backup_timestamp to remotes.%s.backup_timestamp", remote_id
-        )
+        _LOG.debug("Migrated backup_timestamp to remotes.%s.backup_timestamp", remote_id)
 
     # Migrate repo_cache (shared in v2.0)
     if "repo_cache" in data:

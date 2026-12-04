@@ -2,24 +2,17 @@ name: Integration Manager build
 
 on:
   workflow_dispatch:
-
-permissions:
-  contents: read
-  actions: read
+  push:
+    tags: ["v*"]
 
 jobs:
   build:
-    uses: JackJPowell/uc-intg-build/.github/workflows/build.yml@5c8b011812b210aa77d9f17fdfd95189b1f572d2
+    uses: JackJPowell/uc-intg-build/.github/workflows/build.yml@v1
     permissions:
       contents: write
       actions: read
       packages: write
     with:
-      integration-name: manager
-      entrypoint: intg-manager/driver.py
       build-frontend: true
       frontend-directory: ui
       node-version: "22"
-      run-tests: "true"
-      dry-run: true
-      publish-docker: "false"

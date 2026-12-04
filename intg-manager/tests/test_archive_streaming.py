@@ -16,9 +16,7 @@ from sync_api import DownloadedArchive, GitHubClient, cleanup_stale_archives  # 
 
 @pytest.mark.parametrize("update", [False, True])
 @pytest.mark.parametrize("upload_fails", [False, True])
-def test_stream_download_and_multipart_upload(
-    tmp_path, monkeypatch, update, upload_fails
-):
+def test_stream_download_and_multipart_upload(tmp_path, monkeypatch, update, upload_fails):
     monkeypatch.setenv("UC_DATA_HOME", str(tmp_path))
     chunk = b"archive contents" * 4096
     count = 960  # 60 MiB, reproducing the reported archive size.
@@ -86,9 +84,7 @@ def test_stream_download_and_multipart_upload(
             async with CoreAPI(f"{base_url}/api/", api_key="test-key") as api:
                 try:
                     with archive:
-                        assert await archive.install(api, update=update) == {
-                            "installed": True
-                        }
+                        assert await archive.install(api, update=update) == {"installed": True}
                 except Exception:
                     if not upload_fails:
                         raise
@@ -127,9 +123,7 @@ def test_partial_download_cleanup(tmp_path, monkeypatch, error):
             return Response()
 
     async def release(*args, **kwargs):
-        return {
-            "assets": [{"name": "release.tar.gz", "browser_download_url": "unused"}]
-        }
+        return {"assets": [{"name": "release.tar.gz", "browser_download_url": "unused"}]}
 
     client = GitHubClient()
     monkeypatch.setattr(client, "get_latest_release", release)

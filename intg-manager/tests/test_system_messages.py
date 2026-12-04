@@ -4,12 +4,10 @@ import os
 import sys
 from unittest.mock import patch
 
-
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import system_messages as sm  # noqa: E402
 from system_messages import SystemMessage  # noqa: E402
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -29,9 +27,7 @@ def _make_service(messages=(), read_ids=()):
 
 
 def _msg(id_, date="2024-01-01", title="T", content="C", priority="normal"):
-    return SystemMessage(
-        id=id_, date=date, title=title, content=content, priority=priority
-    )
+    return SystemMessage(id=id_, date=date, title=title, content=content, priority=priority)
 
 
 # ---------------------------------------------------------------------------
@@ -53,9 +49,7 @@ def test_system_message_default_priority():
 
 
 def test_system_message_custom_priority():
-    msg = SystemMessage(
-        id="1", date="2024-01-01", title="T", content="C", priority="critical"
-    )
+    msg = SystemMessage(id="1", date="2024-01-01", title="T", content="C", priority="critical")
     assert msg.priority == "critical"
 
 

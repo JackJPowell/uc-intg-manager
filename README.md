@@ -343,9 +343,11 @@ uv run --locked python intg-manager/driver.py
 ```
 
 Use `uv run --locked` for development tools. Add runtime dependencies with
-`uv add LIBRARY` and development tools with `uv add --dev TOOL`; commit both
-`pyproject.toml` and `uv.lock`. Packaging tools belong in the `build` group
-(`uv add --group build TOOL`). Dependency declarations live only in `pyproject.toml`.
+`uv add LIBRARY`. Add tools with `uv add --group test TOOL`,
+`uv add --group lint TOOL`, `uv add --group typing TOOL`, or
+`uv add --group build TOOL`; commit both `pyproject.toml` and `uv.lock`.
+The `dev` group includes all four tool groups, following uc-intg-demo.
+Dependency declarations live only in `pyproject.toml`.
 
 The development container uses `docker compose -f dev/docker-compose.yml up --build`.
 Rebuild after dependency changes. Its Python environment lives at `/opt/venv`, so

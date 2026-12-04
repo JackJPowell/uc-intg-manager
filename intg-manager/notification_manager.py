@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import os
+from collections.abc import Callable, Coroutine
 from typing import Any
 
 from const import MANAGER_DATA_FILE
@@ -50,27 +51,13 @@ class NotificationManager:
                     data = json.load(f)
 
                     # v2.0 format - get from this remote's notification_state
-                    notification_state = (
-                        data.get("remotes", {})
-                        .get(self._remote_id, {})
-                        .get("notification_state", {})
-                    )
+                    notification_state = data.get("remotes", {}).get(self._remote_id, {}).get("notification_state", {})
 
-                    self._notified_updates = set(
-                        notification_state.get("notified_updates", [])
-                    )
-                    self._notified_errors = notification_state.get(
-                        "notified_errors", {}
-                    )
-                    self._consecutive_errors = notification_state.get(
-                        "consecutive_errors", {}
-                    )
-                    self._notified_orphaned_activities = set(
-                        notification_state.get("notified_orphaned_activities", [])
-                    )
-                    self._notified_firmware_versions = set(
-                        notification_state.get("notified_firmware_versions", [])
-                    )
+                    self._notified_updates = set(notification_state.get("notified_updates", []))
+                    self._notified_errors = notification_state.get("notified_errors", {})
+                    self._consecutive_errors = notification_state.get("consecutive_errors", {})
+                    self._notified_orphaned_activities = set(notification_state.get("notified_orphaned_activities", []))
+                    self._notified_firmware_versions = set(notification_state.get("notified_firmware_versions", []))
                     _LOG.debug(
                         "[%s] Loaded notification state: %d updates, %d errors, %d orphaned activities",
                         self._remote_id,
@@ -79,9 +66,7 @@ class NotificationManager:
                         len(self._notified_orphaned_activities),
                     )
         except (json.JSONDecodeError, OSError) as e:
-            _LOG.warning(
-                "[%s] Failed to load notification state: %s", self._remote_id, e
-            )
+            _LOG.warning("[%s] Failed to load notification state: %s", self._remote_id, e)
 
     def _save_notification_state(self) -> None:
         """Save notification state to manager.json file."""
@@ -97,9 +82,7 @@ class NotificationManager:
 
             # Ensure v2.0 structure (should already be migrated at startup)
             if existing_data.get("version") != "2.0":
-                _LOG.error(
-                    "manager.json is not v2.0 format - migration should have run at startup"
-                )
+                _LOG.error("manager.json is not v2.0 format - migration should have run at startup")
                 existing_data["version"] = "2.0"
                 if "remotes" not in existing_data:
                     existing_data["remotes"] = {}
@@ -121,9 +104,7 @@ class NotificationManager:
                 "notified_updates": list(self._notified_updates),
                 "notified_errors": self._notified_errors,
                 "consecutive_errors": self._consecutive_errors,
-                "notified_orphaned_activities": list(
-                    self._notified_orphaned_activities
-                ),
+                "notified_orphaned_activities": list(self._notified_orphaned_activities),
                 "notified_firmware_versions": list(self._notified_firmware_versions),
             }
 
@@ -191,10 +172,7 @@ class NotificationManager:
             self._should_notify(settings),
             settings.triggers.integration_update_available,
         )
-        if (
-            not self._should_notify(settings)
-            or not settings.triggers.integration_update_available
-        ):
+        if not self._should_notify(settings) or not settings.triggers.integration_update_available:
             _LOG.info("Notification skipped: provider or trigger not enabled")
             return
 
@@ -214,28 +192,21 @@ class NotificationManager:
 
         _LOG.info("Sending notification: title='%s', message='%s'", title, message)
         try:
-            await self._service.send_all(
-                settings, title, message, data=self._remote_data()
-            )
+            await self._service.send_all(settings, title, message, data=self._remote_data())
             self._notified_updates.add(notification_key)
             self._save_notification_state()  # Persist to disk
             _LOG.info("Sent update notification for %s", integration_name)
         except Exception as e:
             _LOG.error("Failed to send update notification: %s", e)
 
-    async def notify_new_integration_in_registry(
-        self, integration_names: list[str]
-    ) -> None:
+    async def notify_new_integration_in_registry(self, integration_names: list[str]) -> None:
         """
         Notify when new integrations are detected in the registry.
 
         :param integration_names: List of new integration names
         """
         settings = self._load_settings()
-        if (
-            not self._should_notify(settings)
-            or not settings.triggers.new_integration_in_registry
-        ):
+        if not self._should_notify(settings) or not settings.triggers.new_integration_in_registry:
             return
 
         count = len(integration_names)
@@ -248,9 +219,7 @@ class NotificationManager:
         except Exception as e:
             _LOG.error("Failed to send new integration notification: %s", e)
 
-    async def notify_integration_error_state(
-        self, driver_id: str, integration_name: str, state: str
-    ) -> None:
+    async def notify_integration_error_state(self, driver_id: str, integration_name: str, state: str) -> None:
         """
         Notify when an integration enters an error state.
 
@@ -263,10 +232,7 @@ class NotificationManager:
         :param state: Current state
         """
         settings = self._load_settings()
-        if (
-            not self._should_notify(settings)
-            or not settings.triggers.integration_error_state
-        ):
+        if not self._should_notify(settings) or not settings.triggers.integration_error_state:
             return
 
         # Increment consecutive error counter (but cap at threshold to prevent unbounded growth)
@@ -291,13 +257,9 @@ class NotificationManager:
         title = self._remote_title("Integration Error")
         message = f"{integration_name} has entered an error state: {state}"
 
-        _LOG.debug(
-            "Sending error notification: title='%s', message='%s'", title, message
-        )
+        _LOG.debug("Sending error notification: title='%s', message='%s'", title, message)
         try:
-            await self._service.send_all(
-                settings, title, message, data=self._remote_data(), priority=1
-            )
+            await self._service.send_all(settings, title, message, data=self._remote_data(), priority=1)
             self._notified_errors[driver_id] = state
             self._save_notification_state()  # Persist to disk
             _LOG.info("Sent error state notification for %s", integration_name)
@@ -321,9 +283,7 @@ class NotificationManager:
         if changed:
             self._save_notification_state()  # Persist to disk
 
-    async def notify_orphaned_entities(
-        self, activity_names: list[str], activity_ids: list[str]
-    ) -> None:
+    async def notify_orphaned_entities(self, activity_names: list[str], activity_ids: list[str]) -> None:
         """
         Notify when orphaned entities are detected in activities.
 
@@ -338,10 +298,7 @@ class NotificationManager:
         )
 
         settings = self._load_settings()
-        if (
-            not self._should_notify(settings)
-            or not settings.triggers.orphaned_entities_detected
-        ):
+        if not self._should_notify(settings) or not settings.triggers.orphaned_entities_detected:
             return
 
         # Filter to only new orphaned activities
@@ -352,16 +309,16 @@ class NotificationManager:
 
         # Get names for the new activities
         id_to_name = {aid: name for aid, name in zip(activity_ids, activity_names)}
-        new_activity_names = [
-            id_to_name[aid] for aid in new_activity_ids if aid in id_to_name
-        ]
+        new_activity_names = [id_to_name[aid] for aid in new_activity_ids if aid in id_to_name]
 
         count = len(new_activity_names)
         if count == 0:
             return
 
         title = self._remote_title("Orphaned Entities Detected")
-        message = f"{count} activit{'y' if count == 1 else 'ies'} with orphaned entities: {', '.join(new_activity_names)}"
+        message = (
+            f"{count} activit{'y' if count == 1 else 'ies'} with orphaned entities: {', '.join(new_activity_names)}"
+        )
 
         _LOG.info(
             "Sending orphaned entities notification: title='%s', message='%s'",
@@ -369,9 +326,7 @@ class NotificationManager:
             message,
         )
         try:
-            await self._service.send_all(
-                settings, title, message, data=self._remote_data(), priority=1
-            )
+            await self._service.send_all(settings, title, message, data=self._remote_data(), priority=1)
             # Update tracked activities
             self._notified_orphaned_activities.update(new_activity_ids)
             self._save_notification_state()
@@ -430,10 +385,7 @@ class NotificationManager:
     ) -> None:
         """Send one firmware update notification per device and version."""
         settings = self._load_settings()
-        if (
-            not self._should_notify(settings)
-            or not settings.triggers.firmware_update_available
-        ):
+        if not self._should_notify(settings) or not settings.triggers.firmware_update_available:
             return
 
         if notification_key in self._notified_firmware_versions:
@@ -513,9 +465,7 @@ class NotificationManager:
             self._notified_updates.discard(notification_key)
             self._save_notification_state()  # Persist to disk
 
-    def update_registry_count(
-        self, integration_data: list[tuple[str, str]]
-    ) -> list[str]:
+    def update_registry_count(self, integration_data: list[tuple[str, str]]) -> list[str]:
         """
         Update the registry tracking and return new integrations if any detected.
 
@@ -544,9 +494,7 @@ class NotificationManager:
         # (skip notification on first run when known_ids is empty)
         new_ids = current_ids - known_ids
 
-        if (
-            new_ids and known_ids
-        ):  # Only notify if we have a baseline to compare against
+        if new_ids and known_ids:  # Only notify if we have a baseline to compare against
             _LOG.info("Detected %d new integration(s) in registry", len(new_ids))
 
             # Get the names of the new integrations
@@ -591,9 +539,7 @@ class NotificationManager:
             if "registry_tracking" not in existing_data["shared"]:
                 existing_data["shared"]["registry_tracking"] = {}
 
-            existing_data["shared"]["registry_tracking"]["_known_integration_ids"] = (
-                known_ids
-            )
+            existing_data["shared"]["registry_tracking"]["_known_integration_ids"] = known_ids
             existing_data["shared"]["registry_tracking"]["_last_registry_count"] = count
 
             # Ensure directory exists
@@ -611,9 +557,7 @@ class NotificationManager:
 _notification_managers: dict[str, NotificationManager] = {}
 
 
-def get_notification_manager(
-    remote_id: str | None = None, remote_name: str = ""
-) -> NotificationManager:
+def get_notification_manager(remote_id: str | None = None, remote_name: str = "") -> NotificationManager:
     """Get the notification manager instance for a remote.
 
     :param remote_id: Remote identifier. If None, returns manager for first available remote.
@@ -651,7 +595,7 @@ def get_notification_manager(
     return _notification_managers[remote_id]
 
 
-def send_notification_sync(coro_func, *args: Any, **kwargs: Any) -> None:
+def send_notification_sync(coro_func: Callable[..., Coroutine[Any, Any, Any]], *args: Any, **kwargs: Any) -> None:
     """
     Helper to send notifications from synchronous code.
 

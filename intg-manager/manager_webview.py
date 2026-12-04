@@ -6,9 +6,10 @@ import socket
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from const import WEB_SERVER_PORT, RemoteConfig
 from ucapi import EntityTypes, webview
 from ucapi_framework import WebViewEntity, create_entity_id
+
+from const import WEB_SERVER_PORT, RemoteConfig
 
 if TYPE_CHECKING:
     from device import IntegrationManagerDevice
@@ -27,9 +28,7 @@ def manager_webview_url(remote_address: str) -> str:
             or parsed.username is not None
             or parsed.password is not None
         ):
-            raise ValueError(
-                "UC_INTG_MANAGER_WEBVIEW_URL must be an HTTP(S) URL without credentials"
-            )
+            raise ValueError("UC_INTG_MANAGER_WEBVIEW_URL must be an HTTP(S) URL without credentials")
         return override
 
     config_home = os.getenv("UC_CONFIG_HOME", "")
@@ -59,9 +58,7 @@ def manager_webview_url(remote_address: str) -> str:
 class IntegrationManagerWebView(WebViewEntity):
     """Open the manager's dedicated Remote interface with native button defaults."""
 
-    def __init__(
-        self, config_device: RemoteConfig, _device: "IntegrationManagerDevice"
-    ) -> None:
+    def __init__(self, config_device: RemoteConfig, _device: "IntegrationManagerDevice") -> None:
         super().__init__(
             create_entity_id(EntityTypes.WEBVIEW, config_device.identifier),
             {"en": "Integration Manager"},
@@ -75,8 +72,6 @@ class IntegrationManagerWebView(WebViewEntity):
                 webview.Options.DEVICE_API: True,
             },
             icon="uc:globe",
-            description={
-                "en": "Manage integrations, inspect entity issues, and control your Remote."
-            },
+            description={"en": "Manage integrations, inspect entity issues, and control your Remote."},
         )
         # Core manages availability. Remote UI executes webview commands directly.

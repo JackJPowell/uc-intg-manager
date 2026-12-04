@@ -5,9 +5,7 @@ from typing import Any
 from packaging.version import InvalidVersion, Version
 
 
-def backup_support_status(
-    current_version: str, registry_item: dict[str, Any]
-) -> tuple[bool, str]:
+def backup_support_status(current_version: str, registry_item: dict[str, Any]) -> tuple[bool, str]:
     """Return whether a specific installed version can create a backup.
 
     ``supports_backup`` declares that an integration implements the feature;

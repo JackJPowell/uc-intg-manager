@@ -1,11 +1,17 @@
 # Releases and native builds
 
-Push a `v<version>` tag or dispatch **Build & Release** with a version without the
-`v` prefix. Keep `driver.json`, `pyproject.toml`, and the tag consistent; the
-pre-push hook checks these. Update `CHANGELOG.md` first: releases use its first
-versioned section. The driver ID must stay `intg_manager_driver` for in-place
-upgrades. CI publishes a visible release, marking hyphenated versions as
-prereleases. Stable releases update the Docker `latest` tag; prereleases do not.
+Push a `v<version>` tag to publish through **Integration Manager build**, which
+calls `uc-intg-build` at `v1`. Manual dispatch builds and validates without
+publishing; this caller does not expose the shared workflow's `release-tag`
+opt-in for manual publication. Keep `driver.json`, `pyproject.toml`, and the tag
+consistent; the pre-push hook checks these. Update `CHANGELOG.md` first. The
+shared workflow selects the matching changelog entry for release notes.
+
+The integration name is inferred as `manager` from `uc-intg-manager`, and the
+entrypoint is detected at `intg-manager/driver.py`. The driver ID stays
+`intg_manager_driver` for in-place upgrades. Tag releases use the shared release
+and Docker publishing defaults; stable releases update Docker `latest` while
+prereleases do not.
 
 The binary job runs natively on `ubuntu-22.04-arm` with Python from
 `.python-version` and uv 0.13.10. Its glibc 2.35 baseline is older than the device's
@@ -32,7 +38,7 @@ into `release-assets` with a scoped artifact pattern.
 
 Docker publishing runs concurrently, using the same lockfile and Python 3.14 for
 `linux/amd64` and `linux/arm64`. QEMU is used only for this multi-platform image
-build. Both tag and manual releases publish `v<version>` to
+build. Tag releases publish `v<version>` to
 `ghcr.io/<repository-owner>/uc-intg-manager`. The GitHub release waits for both
 builds. Production installs runtime dependencies only; development also installs
 the dev group. The project runs from source rather than an installed wheel.

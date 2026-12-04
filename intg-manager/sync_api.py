@@ -16,11 +16,13 @@ import tempfile
 from contextlib import AbstractContextManager
 from datetime import datetime
 from pathlib import Path
+from types import TracebackType
 from typing import Any
 
 import aiohttp
 import certifi
 import requests
+
 from const import (
     GITHUB_API_BASE,
     KNOWN_INTEGRATIONS_URL,
@@ -46,11 +48,7 @@ _REGISTRY_CACHE_TTL = 1800  # 30 minutes
 
 def archive_storage_directory() -> str:
     """Use persistent writable storage rather than the Remote's RAM-backed /tmp."""
-    return (
-        os.environ.get("UC_DATA_HOME")
-        or os.environ.get("UC_CONFIG_HOME")
-        or os.getcwd()
-    )
+    return os.environ.get("UC_DATA_HOME") or os.environ.get("UC_CONFIG_HOME") or os.getcwd()
 
 
 def cleanup_stale_archives() -> None:
@@ -70,9 +68,7 @@ class DownloadedArchive(AbstractContextManager):
 
     def __init__(self, filename: str) -> None:
         # Remote /tmp is a RAM filesystem. Never use tempfile's default there.
-        self._directory = tempfile.TemporaryDirectory(
-            prefix="im-archive-", dir=archive_storage_directory()
-        )
+        self._directory = tempfile.TemporaryDirectory(prefix="im-archive-", dir=archive_storage_directory())
         self.path = Path(self._directory.name) / "archive.tar.gz"
         self.filename = filename
         self.size = 0
@@ -80,7 +76,9 @@ class DownloadedArchive(AbstractContextManager):
     def __enter__(self) -> "DownloadedArchive":
         return self
 
-    def __exit__(self, exc_type, exc_value, traceback):
+    def __exit__(
+        self, exc_type: type[BaseException] | None, exc_value: BaseException | None, traceback: TracebackType | None
+    ) -> None:
         self.cleanup()
 
     def cleanup(self) -> None:
@@ -116,9 +114,7 @@ class GitHubClient:
             "User-Agent": "uc-intg-manager",
         }
 
-    def _make_session(
-        self, timeout: aiohttp.ClientTimeout | None = None
-    ) -> aiohttp.ClientSession:
+    def _make_session(self, timeout: aiohttp.ClientTimeout | None = None) -> aiohttp.ClientSession:
         ssl_context = ssl.create_default_context(cafile=certifi.where())
         return aiohttp.ClientSession(
             headers=self._default_headers,
@@ -139,9 +135,7 @@ class GitHubClient:
                 return match.group(1), match.group(2).rstrip("/")
         return None
 
-    def _check_rate_limit(
-        self, headers: Any, owner: str, repo: str, context: str = ""
-    ) -> bool:
+    def _check_rate_limit(self, headers: Any, owner: str, repo: str, context: str = "") -> bool:
         """Log rate limit warning. Returns True if rate limited."""
         remaining = headers.get("X-RateLimit-Remaining")
         if remaining == "0":
@@ -172,9 +166,7 @@ class GitHubClient:
         async with self._make_session() as session:
             try:
                 async with session.get(url) as response:
-                    if response.status == 403 and self._check_rate_limit(
-                        response.headers, owner, repo
-                    ):
+                    if response.status == 403 and self._check_rate_limit(response.headers, owner, repo):
                         return None
                     if response.status == 200:
                         return await response.json()
@@ -185,17 +177,13 @@ class GitHubClient:
                 _LOG.warning("Failed to get release for %s/%s: %s", owner, repo, e)
                 return None
 
-    async def get_releases(
-        self, owner: str, repo: str, limit: int = 10
-    ) -> list[dict[str, Any]]:
+    async def get_releases(self, owner: str, repo: str, limit: int = 10) -> list[dict[str, Any]]:
         """Get multiple releases for a repository."""
         url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}/releases"
         async with self._make_session() as session:
             try:
                 async with session.get(url, params={"per_page": limit}) as response:
-                    if response.status == 403 and self._check_rate_limit(
-                        response.headers, owner, repo, "releases"
-                    ):
+                    if response.status == 403 and self._check_rate_limit(response.headers, owner, repo, "releases"):
                         return []
                     if response.status == 200:
                         return await response.json()
@@ -204,9 +192,7 @@ class GitHubClient:
                 _LOG.warning("Failed to get releases for %s/%s: %s", owner, repo, e)
                 return []
 
-    async def get_release_by_tag(
-        self, owner: str, repo: str, tag: str
-    ) -> dict[str, Any] | None:
+    async def get_release_by_tag(self, owner: str, repo: str, tag: str) -> dict[str, Any] | None:
         """Get a specific release by tag name."""
         url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}/releases/tags/{tag}"
         async with self._make_session() as session:
@@ -216,9 +202,7 @@ class GitHubClient:
                         return await response.json()
                     return None
             except aiohttp.ClientError as e:
-                _LOG.warning(
-                    "Failed to get release for %s/%s tag %s: %s", owner, repo, tag, e
-                )
+                _LOG.warning("Failed to get release for %s/%s tag %s: %s", owner, repo, tag, e)
                 return None
 
     async def download_release_asset(
@@ -232,9 +216,7 @@ class GitHubClient:
         if version:
             release = await self.get_release_by_tag(owner, repo, version)
             if not release:
-                _LOG.warning(
-                    "No release found for %s/%s version %s", owner, repo, version
-                )
+                _LOG.warning("No release found for %s/%s version %s", owner, repo, version)
                 return None
         else:
             release = await self.get_latest_release(owner, repo)
@@ -275,16 +257,12 @@ class GitHubClient:
         _LOG.info("Downloading %s from %s/%s", target_asset["name"], owner, repo)
         async with self._make_session(DOWNLOAD_TIMEOUT) as session:
             try:
-                async with session.get(
-                    download_url, headers={"Accept": "application/octet-stream"}
-                ) as response:
+                async with session.get(download_url, headers={"Accept": "application/octet-stream"}) as response:
                     if response.status == 200:
                         archive = DownloadedArchive(target_asset["name"])
                         try:
                             with archive.path.open("wb") as destination:
-                                async for chunk in response.content.iter_chunked(
-                                    64 * 1024
-                                ):
+                                async for chunk in response.content.iter_chunked(64 * 1024):
                                     destination.write(chunk)
                                     archive.size += len(chunk)
                             return archive
@@ -303,9 +281,7 @@ class GitHubClient:
         async with self._make_session() as session:
             try:
                 async with session.get(url) as response:
-                    if response.status == 403 and self._check_rate_limit(
-                        response.headers, owner, repo, "tags"
-                    ):
+                    if response.status == 403 and self._check_rate_limit(response.headers, owner, repo, "tags"):
                         return None
                     if response.status == 200:
                         tags = await response.json()
@@ -321,9 +297,7 @@ class GitHubClient:
         async with self._make_session() as session:
             try:
                 async with session.get(url) as response:
-                    if response.status == 403 and self._check_rate_limit(
-                        response.headers, owner, repo
-                    ):
+                    if response.status == 403 and self._check_rate_limit(response.headers, owner, repo):
                         return None
                     if response.status == 200:
                         data = await response.json()
@@ -338,9 +312,7 @@ class GitHubClient:
                         }
                     return None
             except aiohttp.ClientError as e:
-                _LOG.warning(
-                    "Failed to get repository info for %s/%s: %s", owner, repo, e
-                )
+                _LOG.warning("Failed to get repository info for %s/%s: %s", owner, repo, e)
                 return None
 
     @staticmethod
@@ -429,9 +401,7 @@ def save_repo_cache(cache: dict[str, Any]) -> None:
             except (json.JSONDecodeError, OSError):
                 pass
         if existing_data.get("version") != "2.0":
-            _LOG.error(
-                "manager.json is not v2.0 format - migration should have run at startup"
-            )
+            _LOG.error("manager.json is not v2.0 format - migration should have run at startup")
             existing_data["version"] = "2.0"
             if "remotes" not in existing_data:
                 existing_data["remotes"] = {}
@@ -444,9 +414,7 @@ def save_repo_cache(cache: dict[str, Any]) -> None:
         _LOG.warning("Failed to save repo cache: %s", e)
 
 
-def get_cached_repo_info(
-    owner: str, repo: str, github_client: "GitHubClient | _SyncGitHubClient"
-) -> dict[str, Any]:
+def get_cached_repo_info(owner: str, repo: str, github_client: "GitHubClient | _SyncGitHubClient") -> dict[str, Any]:
     """
     Get repository info from cache (returns cached data without fetching).
 
@@ -493,10 +461,7 @@ def load_registry_data() -> dict[str, Any] | list:
 
     # Return in-memory cache if still fresh
     now = datetime.now().timestamp()
-    if (
-        _registry_cache is not None
-        and (now - _registry_cache_time) < _REGISTRY_CACHE_TTL
-    ):
+    if _registry_cache is not None and (now - _registry_cache_time) < _REGISTRY_CACHE_TTL:
         return _registry_cache
 
     # Fetch from remote and populate cache

@@ -23,9 +23,10 @@ import time
 from datetime import datetime
 from typing import Any
 
-from const import API_DELAY, MANAGER_DATA_FILE, Settings
 from unfurled.api import CoreAPI
 from unfurled.helpers.exceptions import UnfurledError
+
+from const import API_DELAY, MANAGER_DATA_FILE, Settings
 
 _LOG = logging.getLogger(__name__)
 
@@ -77,11 +78,7 @@ def _extract_first_choice_id(setup_response: dict[str, Any]) -> str | None:
     :return: The choice ID or None if not found
     """
     try:
-        settings = (
-            setup_response.get("require_user_action", {})
-            .get("input", {})
-            .get("settings", [])
-        )
+        settings = setup_response.get("require_user_action", {}).get("input", {}).get("settings", [])
         for setting in settings:
             if setting.get("id") == "choice":
                 dropdown = setting.get("field", {}).get("dropdown", {})
@@ -104,11 +101,7 @@ def _extract_backup_data(setup_response: dict[str, Any]) -> str | None:
     :return: The backup data string or None if not found
     """
     try:
-        settings = (
-            setup_response.get("require_user_action", {})
-            .get("input", {})
-            .get("settings", [])
-        )
+        settings = setup_response.get("require_user_action", {}).get("input", {}).get("settings", [])
         for setting in settings:
             if setting.get("id") == "backup_data":
                 textarea = setting.get("field", {}).get("textarea", {})
@@ -157,9 +150,7 @@ async def backup_integration(
         await asyncio.sleep(API_DELAY)
 
         # Step 2: Get the setup page with choices
-        setup_response: dict[str, Any] | None = await client.get_integration_setup(
-            driver_id
-        )
+        setup_response: dict[str, Any] | None = await client.get_integration_setup(driver_id)
         if not setup_response:
             _LOG.error("No response from get_setup for %s", driver_id)
             return None
@@ -173,8 +164,7 @@ async def backup_integration(
         choice_id = _extract_first_choice_id(setup_response)
         if not choice_id:
             _LOG.warning(
-                "No choice ID found in setup response for %s. "
-                "Integration may not support backup.",
+                "No choice ID found in setup response for %s. Integration may not support backup.",
                 driver_id,
             )
             # Try to cancel the setup flow
@@ -260,9 +250,7 @@ async def backup_integration(
             if save_backup(driver_id, backup_data, remote_id):
                 _LOG.info("Backup for '%s' completed successfully", driver_id)
             else:
-                _LOG.warning(
-                    "Backup for '%s' extracted but failed to save to file", driver_id
-                )
+                _LOG.warning("Backup for '%s' extracted but failed to save to file", driver_id)
 
         return backup_data
 
@@ -294,9 +282,7 @@ def _clean_backup_data(raw_data: str) -> str:
         try:
             # If that fails, try to decode escape sequences manually
             # Handle common escape sequences
-            cleaned = (
-                raw_data.replace("\\n", "\n").replace('\\"', '"').replace("\\\\", "\\")
-            )
+            cleaned = raw_data.replace("\\n", "\n").replace('\\"', '"').replace("\\\\", "\\")
             # Try to parse again
             parsed_data = json.loads(cleaned)
             return json.dumps(parsed_data, indent=2, ensure_ascii=False)
@@ -384,12 +370,7 @@ def get_backup(driver_id: str, remote_id: str | None = None) -> str | None:
             else:
                 return None
 
-        backup_entry = (
-            backups.get("remotes", {})
-            .get(remote_id, {})
-            .get("integrations", {})
-            .get(driver_id)
-        )
+        backup_entry = backups.get("remotes", {}).get(remote_id, {}).get("integrations", {}).get(driver_id)
     else:
         # Legacy v1.0 format
         backup_entry = backups.get("integrations", {}).get(driver_id)
@@ -428,9 +409,7 @@ def delete_backup(driver_id: str, remote_id: str | None = None) -> bool:
             else:
                 return True
 
-        if driver_id in backups.get("remotes", {}).get(remote_id, {}).get(
-            "integrations", {}
-        ):
+        if driver_id in backups.get("remotes", {}).get(remote_id, {}).get("integrations", {}):
             del backups["remotes"][remote_id]["integrations"][driver_id]
             return _save_backups(backups)
     else:
@@ -473,9 +452,7 @@ async def backup_all_integrations(
                 continue
 
             _LOG.info("Backing up integration: %s", driver_id)
-            backup_data = await backup_integration(
-                client, driver_id, save_to_file=True, remote_id=remote_id
-            )
+            backup_data = await backup_integration(client, driver_id, save_to_file=True, remote_id=remote_id)
             results[driver_id] = backup_data is not None
 
             # Pause between integrations to avoid overwhelming the remote

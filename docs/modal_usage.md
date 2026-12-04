@@ -82,21 +82,21 @@ def get_release_notes(owner: str, repo: str, version: str):
     """Get release notes for a specific version and return HTML for modal."""
     if not _github_client:
         return "<p class='text-red-400'>GitHub client not available</p>"
-    
+
     try:
         # Fetch release info from GitHub
         release = _github_client.get_release_by_tag(owner, repo, version)
-        
+
         if not release:
             return "<p class='text-gray-400'>Release notes not found</p>"
-        
+
         # Render the release notes template
         return render_template(
             "partials/modal_release_notes.html",
             version=version,
             release_date=release.get("published_at", ""),
             release_notes=release.get("body", ""),
-            github_url=f"https://github.com/{owner}/{repo}/releases/tag/{version}"
+            github_url=f"https://github.com/{owner}/{repo}/releases/tag/{version}",
         )
     except Exception as e:
         return f"<p class='text-red-400'>Error loading release notes: {e}</p>"
@@ -110,12 +110,8 @@ def get_version_history(driver_id: str):
     """Get version history for an integration."""
     # Load from backups or GitHub releases
     versions = [...]  # Your logic here
-    
-    return render_template(
-        "partials/modal_version_history.html",
-        driver_id=driver_id,
-        versions=versions
-    )
+
+    return render_template("partials/modal_version_history.html", driver_id=driver_id, versions=versions)
 ```
 
 ## Advanced Features

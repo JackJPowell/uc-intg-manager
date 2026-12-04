@@ -100,12 +100,8 @@ def updates(monkeypatch):
     monkeypatch.setattr(ws, "_inplace_upgrade_available", lambda _rid: True)
     monkeypatch.setattr(ws, "is_remote_online", lambda _rid: True)
     monkeypatch.setattr(ws, "load_registry", lambda: [])
-    monkeypatch.setattr(
-        ws.Settings, "load", lambda **kwargs: SimpleNamespace(auto_update=True)
-    )
-    monkeypatch.setattr(
-        ws, "_github_client", SimpleNamespace(download_release_asset=download)
-    )
+    monkeypatch.setattr(ws.Settings, "load", lambda **kwargs: SimpleNamespace(auto_update=True))
+    monkeypatch.setattr(ws, "_github_client", SimpleNamespace(download_release_asset=download))
     monkeypatch.setattr(ws._bundle_client, "build_update", build_update)
     return state
 
@@ -123,9 +119,7 @@ def updates(monkeypatch):
         (True, "install"),
     ],
 )
-def test_update_timeout_cancels_work_and_releases_lock(
-    updates, caplog, automatic, bundled, phase
-):
+def test_update_timeout_cancels_work_and_releases_lock(updates, caplog, automatic, bundled, phase):
     updates.bundled = bundled
     updates.stall = phase
 
@@ -136,9 +130,7 @@ def test_update_timeout_cancels_work_and_releases_lock(
             async with ws.app.test_request_context("/", method="POST"):
                 response, status = await ws.update_integration_inplace("first")
                 assert status == 504
-                assert (await response.get_json())["error"][
-                    "code"
-                ] == "operation_timeout"
+                assert (await response.get_json())["error"]["code"] == "operation_timeout"
 
         # The timed-out operation no longer blocks the next mutation.
         async with ws.app.test_request_context("/"):

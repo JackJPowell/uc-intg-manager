@@ -17,10 +17,11 @@ from typing import Any
 
 import aiohttp
 import certifi
-from const import KNOWN_INTEGRATIONS_URL
-from github_api import GitHubClient
 from unfurled.api import CoreAPI
 from unfurled.helpers.exceptions import UnfurledError
+
+from const import KNOWN_INTEGRATIONS_URL
+from github_api import GitHubClient
 
 _LOG = logging.getLogger(__name__)
 
@@ -92,9 +93,7 @@ class IntegrationService:
         self._remote = remote_client
         self._github = GitHubClient()
         self._known_integrations: list[dict[str, Any]] = []
-        self._cache_file = os.path.join(
-            os.environ.get("UC_DATA_HOME", "."), "integrations_cache.json"
-        )
+        self._cache_file = os.path.join(os.environ.get("UC_DATA_HOME", "."), "integrations_cache.json")
 
     async def close(self) -> None:
         """Close all API clients."""
@@ -145,9 +144,7 @@ class IntegrationService:
             _LOG.warning("Failed to load cached integrations: %s", e)
         return []
 
-    async def get_installed_integrations(
-        self, check_updates: bool = True
-    ) -> list[IntegrationInfo]:
+    async def get_installed_integrations(self, check_updates: bool = True) -> list[IntegrationInfo]:
         """
         Get all installed integrations with update status.
 
@@ -179,9 +176,7 @@ class IntegrationService:
 
         return integrations
 
-    async def _get_integration_info(
-        self, instance: dict[str, Any], check_updates: bool
-    ) -> IntegrationInfo:
+    async def _get_integration_info(self, instance: dict[str, Any], check_updates: bool) -> IntegrationInfo:
         """
         Build IntegrationInfo from instance and driver data.
 
@@ -205,15 +200,13 @@ class IntegrationService:
         # Extract description
         description = driver.get("description", {})
         if isinstance(description, dict):
-            description = description.get(
-                "en", description.get(next(iter(description.keys())), "")
-            )
+            description = description.get("en", description.get(next(iter(description.keys())), ""))
 
         # Extract developer — API may return nested {"developer": {"name": ...}} or flat "developer_name"
         developer_info = driver.get("developer", {})
-        developer = (
-            developer_info.get("name", "") if isinstance(developer_info, dict) else ""
-        ) or driver.get("developer_name", "")
+        developer = (developer_info.get("name", "") if isinstance(developer_info, dict) else "") or driver.get(
+            "developer_name", ""
+        )
 
         info = IntegrationInfo(
             instance_id=instance.get("integration_id", ""),
@@ -232,9 +225,7 @@ class IntegrationService:
 
         # Check for updates if home_page points to GitHub
         if check_updates and info.home_page:
-            update_available, latest = await self._github.check_update_available(
-                info.home_page, info.version
-            )
+            update_available, latest = await self._github.check_update_available(info.home_page, info.version)
             info.update_available = update_available
             info.latest_version = latest
 
@@ -272,11 +263,7 @@ class IntegrationService:
 
             # Extract developer
             developer_info = intg.get("developer", {})
-            developer = (
-                developer_info.get("name", "")
-                if isinstance(developer_info, dict)
-                else ""
-            )
+            developer = developer_info.get("name", "") if isinstance(developer_info, dict) else ""
 
             driver_id = intg.get("driver_id", "")
 
@@ -284,9 +271,7 @@ class IntegrationService:
                 AvailableIntegration(
                     driver_id=driver_id,
                     name=name if isinstance(name, str) else str(name),
-                    description=description
-                    if isinstance(description, str)
-                    else str(description),
+                    description=description if isinstance(description, str) else str(description),
                     icon=intg.get("icon", ""),
                     home_page=intg.get("home_page", ""),
                     developer=developer,
@@ -309,9 +294,7 @@ class IntegrationService:
             instances = await self._remote.get_integrations()
             for instance in instances:
                 if instance.get("integration_id") == instance_id:
-                    return await self._get_integration_info(
-                        instance, check_updates=True
-                    )
+                    return await self._get_integration_info(instance, check_updates=True)
         except UnfurledError as e:
             _LOG.error("Failed to refresh integration: %s", e)
         return None
