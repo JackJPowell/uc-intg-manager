@@ -1464,6 +1464,9 @@ async def _get_installed_integrations(
     # Build driver lookup
     driver_lookup = {d.get("driver_id", ""): d for d in drivers}
 
+    # Resolve lazily, once per scan, only if an integration has a problem.
+    backup_running: bool | None = None
+
     # Process configured instances first
     for instance in instances:
         driver_id = instance.get("driver_id", "")
@@ -1554,8 +1557,18 @@ async def _get_installed_integrations(
         if state_upper and ("ERROR" in state_upper or state_upper == "DISCONNECTED"):
             _LOG.info("Integration %s in problem state: %s", info.name, info.state)
             try:
+                if backup_running is None:
+                    backup_running = False
+                    try:
+                        jobs = await client.api.get_backup_jobs()
+                        backup_running = any(job.get("state") == "RUNNING" for job in jobs)
+                    except Exception as backup_error:
+                        # Older firmware may not support backup jobs. Keep normal alerts.
+                        _LOG.debug("[%s] Could not check Remote backup jobs: %s", remote_id, backup_error)
+                    if backup_running:
+                        _LOG.debug("[%s] Suppressing integration error notifications during Remote backup", remote_id)
                 nm = get_notification_manager(remote_id)
-                await nm.notify_integration_error_state(driver_id, info.name, info.state)
+                await nm.notify_integration_error_state(driver_id, info.name, info.state, backup_running=backup_running)
             except Exception as notify_error:
                 _LOG.error("Failed to send error state notification: %s", notify_error)
         elif state_upper in ("CONNECTED", "OK"):

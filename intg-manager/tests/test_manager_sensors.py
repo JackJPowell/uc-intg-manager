@@ -50,6 +50,7 @@ def scan(monkeypatch, remote_id):
     api = SimpleNamespace(
         get_integrations=AsyncMock(return_value=instances),
         get_drivers=AsyncMock(return_value=drivers),
+        get_backup_jobs=AsyncMock(return_value=[]),
     )
     monkeypatch.setitem(ws._remote_clients, remote_id, SimpleNamespace(api=api))
     monkeypatch.setitem(ws._remote_online, remote_id, True)
@@ -78,6 +79,58 @@ def test_background_check_counts_updates_and_problem_states(remote_id, scan):
     assert status.integrations_with_errors == 3
     scan.get_integrations.assert_awaited_once()
     scan.get_drivers.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("jobs", "backup_running"),
+    [
+        ([], False),
+        ([{"state": "COMPLETED"}], False),
+        ([{"state": "FAILED"}], False),
+        ([{"state": "CANCELLED"}], False),
+        ([{"state": "RUNNING"}], True),
+        ([{"state": "COMPLETED"}, {"state": "RUNNING"}], True),
+    ],
+)
+def test_error_notifications_check_backup_once_per_remote_scan(remote_id, scan, monkeypatch, jobs, backup_running):
+    scan.get_backup_jobs.return_value = jobs
+    notifications = Mock(notify_integration_error_state=AsyncMock())
+    get_manager = Mock(return_value=notifications)
+    monkeypatch.setattr(ws, "get_notification_manager", get_manager)
+
+    asyncio.run(object.__new__(ws.WebServer).check_error_states(remote_id))
+
+    scan.get_backup_jobs.assert_awaited_once_with()
+    assert notifications.notify_integration_error_state.await_count == 3
+    for call in notifications.notify_integration_error_state.await_args_list:
+        assert call.kwargs == {"backup_running": backup_running}
+    assert all(call.args == (remote_id,) for call in get_manager.call_args_list)
+    # Backup suppression does not hide actual integration states from sensors.
+    assert get_integration_status(remote_id).integrations_with_errors == 3
+
+
+def test_backup_check_failure_keeps_normal_error_notifications(remote_id, scan, monkeypatch):
+    scan.get_backup_jobs.side_effect = UnfurledError("unsupported firmware")
+    notifications = Mock(notify_integration_error_state=AsyncMock())
+    monkeypatch.setattr(ws, "get_notification_manager", Mock(return_value=notifications))
+
+    asyncio.run(object.__new__(ws.WebServer).check_error_states(remote_id))
+
+    scan.get_backup_jobs.assert_awaited_once_with()
+    assert notifications.notify_integration_error_state.await_count == 3
+    assert all(
+        call.kwargs == {"backup_running": False}
+        for call in notifications.notify_integration_error_state.await_args_list
+    )
+
+
+def test_healthy_scan_does_not_query_backup_jobs(remote_id, scan):
+    for instance in scan.get_integrations.return_value:
+        instance["device_state"] = "CONNECTED"
+
+    asyncio.run(object.__new__(ws.WebServer).check_error_states(remote_id))
+
+    scan.get_backup_jobs.assert_not_awaited()
 
 
 @pytest.mark.parametrize("endpoint", ["get_integrations", "get_drivers"])
