@@ -5,6 +5,7 @@ import logging
 import os
 import sys
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -87,7 +88,10 @@ def updates(monkeypatch):
     async def safe(remote_id):
         return True
 
-    client = SimpleNamespace(api=SimpleNamespace())
+    client = SimpleNamespace(
+        api=SimpleNamespace(),
+        system=SimpleNamespace(set_standby_inhibitor=AsyncMock(), remove_standby_inhibitor=AsyncMock()),
+    )
     monkeypatch.setattr(ws, "_remote_clients", {"remote": client})
     monkeypatch.setattr(ws, "_operation_states", {})
     monkeypatch.setattr(ws, "_operation_locks", {})
@@ -103,6 +107,7 @@ def updates(monkeypatch):
     monkeypatch.setattr(ws.Settings, "load", lambda **kwargs: SimpleNamespace(auto_update=True))
     monkeypatch.setattr(ws, "_github_client", SimpleNamespace(download_release_asset=download))
     monkeypatch.setattr(ws._bundle_client, "build_update", build_update)
+    state.system = client.system
     return state
 
 
@@ -140,6 +145,10 @@ def test_update_timeout_cancels_work_and_releases_lock(updates, caplog, automati
     with caplog.at_level(logging.INFO):
         asyncio.run(run())
 
+    if not automatic or phase != "lookup":
+        updates.system.remove_standby_inhibitor.assert_awaited_once_with(
+            updates.system.set_standby_inhibitor.await_args.args[0]
+        )
     assert updates.cancelled == [phase]
     assert updates.installs == []
     assert all(archive.closed for archive in updates.archives)

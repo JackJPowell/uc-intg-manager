@@ -17,7 +17,7 @@ dependencies = [
     # Core dependencies
     "ucapi==0.8.0",
     "ucapi-framework==1.10.0",
-    "unfurled>=0.7.0",
+    "unfurled>=0.7.1",
     "pyee>=9.0",
     # Web framework
     "flask>=3.0.0",

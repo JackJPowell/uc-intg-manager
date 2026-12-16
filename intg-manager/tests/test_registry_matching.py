@@ -4,6 +4,7 @@ import asyncio
 import os
 import sys
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -98,7 +99,11 @@ def test_inplace_update_rejects_manual_version_at_migration_boundary(monkeypatch
     client = SimpleNamespace(
         api=SimpleNamespace(),
         device=SimpleNamespace(sw_version="2.9.3"),
-        system=SimpleNamespace(flags=SimpleNamespace(inplace_upgrade_available=True)),
+        system=SimpleNamespace(
+            flags=SimpleNamespace(inplace_upgrade_available=True),
+            set_standby_inhibitor=AsyncMock(),
+            remove_standby_inhibitor=AsyncMock(),
+        ),
     )
     monkeypatch.setattr(ws, "_get_active_remote_client", lambda: client)
     monkeypatch.setitem(ws._remote_clients, "test-remote", client)

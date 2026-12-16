@@ -1543,7 +1543,7 @@ requires-dist = [
     { name = "requests", specifier = ">=2.32.5" },
     { name = "ucapi", specifier = "==0.8.0" },
     { name = "ucapi-framework", specifier = "==1.10.0" },
-    { name = "unfurled", specifier = ">=0.7.0" },
+    { name = "unfurled", specifier = ">=0.7.1" },
     { name = "werkzeug", specifier = ">=3.0.0" },
 ]
 
@@ -1602,7 +1602,7 @@ wheels = [
 
 [[package]]
 name = "unfurled"
-version = "0.7.0"
+version = "0.7.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -1611,9 +1611,9 @@ dependencies = [
     { name = "websockets" },
     { name = "zeroconf" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6c/90/a84f66ab0a53b7a2f4f75a5a1fc4482dd59408323c10555f8b7f5f6bbca1/unfurled-0.7.0.tar.gz", hash = "sha256:0bf920812b8bd4a3f5524cf74f4628bc4efd31d4ef7f69125a139007e3023347", size = 205471, upload-time = "2026-12-01T14:14:32.873Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/14/36/e00cf70366f355dc6842f80bf024dcc8264bcaeea681592e4f9f415f6a13/unfurled-0.7.1.tar.gz", hash = "sha256:60da04bab3915fb8d0fe3fb2034d21fafb0a00527e2412353afefbfaf8de82dc", size = 193855, upload-time = "2026-12-16T16:38:20.909Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/07/79/6f350f38aba542ce6e94e87f93cfea5aec27f26b5f851f72aa702c843026/unfurled-0.7.0-py3-none-any.whl", hash = "sha256:8410ee1abae79bc4bde58d4d987d7f3814d174a861e7631d96fe36d941d476bd", size = 80186, upload-time = "2026-12-01T14:14:31.617Z" },
+    { url = "https://files.pythonhosted.org/packages/42/11/c9e87020a59964be9b33234ffcf5de8cd4a382d64b83e0dac64302b97e68/unfurled-0.7.1-py3-none-any.whl", hash = "sha256:f201f0f53696c5fc02bba34c78a011f6df68091ab5b37f59914dde4e18b19d52", size = 81525, upload-time = "2026-12-16T16:38:19.674Z" },
 ]
 
 [[package]]

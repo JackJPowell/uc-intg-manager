@@ -18,7 +18,8 @@ import secrets
 import sys
 import threading
 import time
-from collections.abc import Coroutine
+from collections.abc import AsyncIterator, Coroutine
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from html import unescape
@@ -647,6 +648,28 @@ async def _release_operation_lock(remote_id: str | None, operation_name: str) ->
     _LOG.info("Lock released [%s/%s]", remote_id, operation_name)
 
 
+@asynccontextmanager
+async def _standby_inhibitor(client: Remote, *, installs: int = 1) -> AsyncIterator[None]:
+    """Keep the Remote awake for two minutes per install; release on every exit."""
+    inhibitor_id = f"intg-manager-{secrets.token_hex(12)}"
+    try:
+        await client.system.set_standby_inhibitor(
+            inhibitor_id,
+            who="Integration Manager",
+            why="Installing integration updates",
+            delay=120 * installs,
+        )
+        yield
+    finally:
+        # Also attempt removal if creation was interrupted after the Remote accepted it.
+        # The temporary delay bounds the inhibitor's lifetime if IM is restarted.
+        try:
+            async with asyncio.timeout(10):
+                await client.system.remove_standby_inhibitor(inhibitor_id)
+        except Exception as error:
+            _LOG.warning("Could not remove standby inhibitor %s: %s", inhibitor_id, error)
+
+
 @dataclass
 class IntegrationInfo:
     """Integration information for display."""
@@ -1216,11 +1239,11 @@ async def _refresh_version_cache(remote_id: str | None = None) -> None:
         _LOG.error("Failed to refresh version cache: %s", e)
 
 
-async def _apply_automatic_inplace_update(integration: IntegrationInfo, remote_id: str) -> bool:
+async def _apply_inplace_update(integration: IntegrationInfo, remote_id: str, *, automatic: bool = True) -> bool:
     """Download and apply the current release through the firmware update API."""
     client = _remote_clients.get(remote_id)
     if client and integration.bundle_driver is not None:
-        return await _install_bundle_update(integration, client, automatic_remote_id=remote_id)
+        return await _install_bundle_update(integration, client, automatic_remote_id=remote_id if automatic else None)
     if not client or not _github_client:
         raise RuntimeError("Remote or GitHub service is unavailable")
 
@@ -1243,10 +1266,10 @@ async def _apply_automatic_inplace_update(integration: IntegrationInfo, remote_i
         raise RuntimeError(f"No release found for {owner}/{repo}")
 
     with download_result as archive:
-        if not await _automatic_update_is_safe(remote_id):
+        if automatic and not await _automatic_update_is_safe(remote_id):
             return False
         _LOG.info(
-            "[%s] Automatically updating %s with %s",
+            "[%s] Updating %s with %s",
             remote_id,
             integration.driver_id,
             archive.filename,
@@ -1350,7 +1373,16 @@ async def _run_automatic_updates(remote_id: str) -> None:
         state.in_progress = True
         state.acquired_at = time.monotonic()
 
+    try:
+        await _run_integration_update_batch(remote_id, automatic=True)
+    finally:
+        await _release_operation_lock(remote_id, "automatic updates")
+
+
+async def _run_integration_update_batch(remote_id: str, *, automatic: bool) -> dict[str, Any]:
+    """Shared nightly/manual update flow; caller holds the Remote operation lock."""
     candidates: list[IntegrationInfo] = []
+    results: dict[str, Any] = {"updated": [], "failed": [], "remaining": 0, "stoppedReason": None}
     try:
         async with asyncio.timeout(_UPDATE_OPERATION_TIMEOUT):
             integrations = await _get_installed_integrations(remote_id)
@@ -1363,48 +1395,62 @@ async def _run_automatic_updates(remote_id: str) -> None:
                 and not integration.external
                 and not integration.self_managed
             ]
+            # Multiple configured instances can share a driver; install each driver once.
+            candidates = list({integration.driver_id: integration for integration in candidates}.values())
+            results["remaining"] = len(candidates)
             if not candidates:
-                _LOG.debug("[%s] No eligible automatic updates", remote_id)
-                return
-            if not await _automatic_update_is_safe(remote_id):
-                return
+                return results
 
-            _LOG.info(
-                "[%s] Processing %d automatic integration update(s) sequentially",
-                remote_id,
-                len(candidates),
-            )
-            for integration in candidates:
-                # A queued update can take long enough for an activity to start or
-                # the Remote to be removed from its charger. Re-check each item.
-                if not await _automatic_update_is_safe(remote_id):
-                    return
-                try:
-                    if not await _apply_automatic_inplace_update(integration, remote_id):
-                        return
-                    _LOG.info(
-                        "[%s] Automatically updated %s",
-                        remote_id,
-                        integration.driver_id,
-                    )
-                except Exception as error:
-                    _LOG.error(
-                        "[%s] Automatic update failed for %s: %s",
-                        remote_id,
-                        integration.driver_id,
-                        error,
-                    )
+            client = _remote_clients[remote_id]
+            async with _standby_inhibitor(client, installs=len(candidates)):
+                _LOG.info(
+                    "[%s] Processing %d integration update(s) sequentially",
+                    remote_id,
+                    len(candidates),
+                )
+                for integration in candidates:
+                    # A queued update can take long enough for an activity to start or
+                    # the Remote to be removed from its charger. Re-check each item.
+                    if automatic and not await _automatic_update_is_safe(remote_id):
+                        results["stoppedReason"] = "Remote is no longer charging and idle."
+                        return results
+                    try:
+                        if not await _apply_inplace_update(integration, remote_id, automatic=automatic):
+                            results["stoppedReason"] = "Remote is no longer charging and idle."
+                            return results
+                        results["updated"].append({"id": integration.driver_id, "name": integration.name})
+                        results["remaining"] -= 1
+                        _LOG.info(
+                            "[%s] %s updated %s",
+                            remote_id,
+                            "Automatically" if automatic else "Manually",
+                            integration.driver_id,
+                        )
+                    except Exception as error:
+                        results["failed"].append(
+                            {"id": integration.driver_id, "name": integration.name, "message": str(error)}
+                        )
+                        results["remaining"] -= 1
+                        _LOG.error(
+                            "[%s] Integration update failed for %s: %s",
+                            remote_id,
+                            integration.driver_id,
+                            error,
+                        )
     except TimeoutError:
+        results["stoppedReason"] = (
+            "The update batch exceeded the 14-minute limit. Check integration status before retrying."
+        )
         _LOG.warning(
-            "[%s] Automatic update batch exceeded the %d-second operation limit",
+            "[%s] Integration update batch exceeded the %d-second operation limit",
             remote_id,
             _UPDATE_OPERATION_TIMEOUT,
         )
     finally:
-        await _release_operation_lock(remote_id, "automatic updates")
         # Refresh once after the whole batch so the cache reflects every result.
         if candidates:
             await _refresh_version_cache(remote_id)
+    return results
 
 
 async def _get_installed_integrations(
@@ -2055,6 +2101,28 @@ async def api_v1_refresh_integrations() -> ResponseReturnValue:
         return _api_error("refresh_failed", str(e), 502)
 
 
+@app.route("/api/v1/integrations/update-all", methods=["POST"])
+async def api_v1_update_all_integrations() -> ResponseReturnValue:
+    """Run the nightly batch on demand, without charging or idle requirements."""
+    remote_id = get_active_remote_id()
+    if not remote_id or not _get_active_remote_client() or not _github_client:
+        return _api_error("service_unavailable", "Integration service is not initialized", 503)
+    if not is_remote_online(remote_id):
+        return _api_error("remote_offline", "The active Remote is offline", 503)
+    if _inplace_upgrade_available(remote_id) is not True:
+        return _inplace_upgrade_error()
+    if await _try_acquire_operation_lock("update all", remote_id):
+        return _api_error("operation_in_progress", "Another install or update is in progress", 409)
+    try:
+        results = await _run_integration_update_batch(remote_id, automatic=False)
+        return jsonify({"data": results})
+    except Exception as error:
+        _LOG.exception("[%s] Update All failed", remote_id)
+        return _api_error("update_failed", str(error), 502)
+    finally:
+        await _release_operation_lock(remote_id, "update all")
+
+
 # =============================================================================
 # Integration setup routes
 # =============================================================================
@@ -2348,7 +2416,7 @@ async def update_integration_inplace(driver_id: str) -> ResponseReturnValue:
         return conflict
 
     try:
-        async with asyncio.timeout(_UPDATE_OPERATION_TIMEOUT):
+        async with asyncio.timeout(_UPDATE_OPERATION_TIMEOUT), _standby_inhibitor(client):
             integrations = await _get_installed_integrations(remote_id)
             integration = next(
                 (i for i in integrations if i.driver_id == driver_id or i.instance_id == driver_id),
@@ -2584,118 +2652,119 @@ async def install_integration(driver_id: str) -> ResponseReturnValue:
         return conflict
 
     try:
-        # Find the integration in the registry
-        registry = load_registry()
-        integration = next((item for item in registry if item.get("id") == driver_id), None)
+        async with _standby_inhibitor(client):
+            # Find the integration in the registry
+            registry = load_registry()
+            integration = next((item for item in registry if item.get("id") == driver_id), None)
 
-        if not integration:
-            return jsonify({"status": "error", "message": "Integration not found in registry"}), 404
+            if not integration:
+                return jsonify({"status": "error", "message": "Integration not found in registry"}), 404
 
-        # Check migration boundary if version specified
-        migration_required_at = integration.get("migration_required_at")
-        if version and migration_required_at:
-            # Clean version string
-            clean_version = version.lstrip("v")
-            try:
-                if Version(clean_version) <= Version(migration_required_at):
-                    _LOG.warning(
-                        "Install blocked for %s - version %s violates migration boundary %s",
-                        driver_id,
-                        version,
-                        migration_required_at,
-                    )
-                    return jsonify(
-                        {
-                            "status": "error",
-                            "message": f"Cannot install version {version} - requires version > {migration_required_at}",
-                        }
-                    ), 400
-            except InvalidVersion as e:
-                _LOG.warning("Invalid version format %s: %s", version, e)
-                return jsonify({"status": "error", "message": f"Invalid version format: {version}"}), 400
+            # Check migration boundary if version specified
+            migration_required_at = integration.get("migration_required_at")
+            if version and migration_required_at:
+                # Clean version string
+                clean_version = version.lstrip("v")
+                try:
+                    if Version(clean_version) <= Version(migration_required_at):
+                        _LOG.warning(
+                            "Install blocked for %s - version %s violates migration boundary %s",
+                            driver_id,
+                            version,
+                            migration_required_at,
+                        )
+                        return jsonify(
+                            {
+                                "status": "error",
+                                "message": f"Cannot install version {version} - requires version > {migration_required_at}",
+                            }
+                        ), 400
+                except InvalidVersion as e:
+                    _LOG.warning("Invalid version format %s: %s", version, e)
+                    return jsonify({"status": "error", "message": f"Invalid version format: {version}"}), 400
 
-        repo_url = integration.get("repository", "")
-        if not repo_url or "github.com" not in repo_url:
-            return jsonify(
-                {
-                    "status": "error",
-                    "message": "No GitHub repository found for this integration",
-                }
-            ), 400
+            repo_url = integration.get("repository", "")
+            if not repo_url or "github.com" not in repo_url:
+                return jsonify(
+                    {
+                        "status": "error",
+                        "message": "No GitHub repository found for this integration",
+                    }
+                ), 400
 
-        # Parse GitHub URL
-        parsed = GitHubClient.parse_github_url(repo_url)
-        if not parsed:
-            return jsonify({"status": "error", "message": "Could not parse GitHub URL"}), 400
+            # Parse GitHub URL
+            parsed = GitHubClient.parse_github_url(repo_url)
+            if not parsed:
+                return jsonify({"status": "error", "message": "Could not parse GitHub URL"}), 400
 
-        owner, repo = parsed
+            owner, repo = parsed
 
-        # Check if registry has an asset_pattern for this integration
-        registry = load_registry()
-        asset_pattern = next(
-            (
-                item.get("asset_pattern")
-                for item in registry
-                if item.get("driver_id") == driver_id or item.get("id") == driver_id
-            ),
-            None,
-        )
-
-        # Download the specified or latest release
-        if version:
-            _LOG.info("Installing %s version %s", driver_id, version)
-            download_result = await _github_client.download_release_asset(
-                owner, repo, asset_pattern=asset_pattern, version=version
+            # Check if registry has an asset_pattern for this integration
+            registry = load_registry()
+            asset_pattern = next(
+                (
+                    item.get("asset_pattern")
+                    for item in registry
+                    if item.get("driver_id") == driver_id or item.get("id") == driver_id
+                ),
+                None,
             )
-        else:
-            _LOG.info("Installing latest version of %s", driver_id)
-            download_result = await _github_client.download_release_asset(owner, repo, asset_pattern=asset_pattern)
-        if not download_result:
+
+            # Download the specified or latest release
+            if version:
+                _LOG.info("Installing %s version %s", driver_id, version)
+                download_result = await _github_client.download_release_asset(
+                    owner, repo, asset_pattern=asset_pattern, version=version
+                )
+            else:
+                _LOG.info("Installing latest version of %s", driver_id)
+                download_result = await _github_client.download_release_asset(owner, repo, asset_pattern=asset_pattern)
+            if not download_result:
+                return jsonify(
+                    {
+                        "status": "error",
+                        "message": f"No tar.gz release found for {owner}/{repo}. "
+                        "This integration may not have a release available.",
+                    }
+                ), 404
+
+            with download_result as archive:
+                _LOG.info("Downloaded %s (%d bytes) for install", archive.filename, archive.size)
+                await archive.install(client.api)
+            _LOG.info("Installed integration %s successfully", integration.get("name"))
+
+            # Return the updated integration data for the SPA.
+            _cat_map = _get_category_name_map()
+            categories_list = [_cat_map.get(c, c) for c in integration.get("categories", [])]
+            integration_obj = AvailableIntegration(
+                driver_id=driver_id,
+                name=integration.get("name", driver_id),
+                description=integration.get("description", ""),
+                icon=integration.get("icon", "puzzle-piece"),
+                home_page=integration.get("repository", ""),
+                developer=integration.get("author", ""),
+                version="",
+                category=categories_list[0] if categories_list else "",
+                categories=categories_list,
+                installed=False,
+                driver_installed=True,  # Just installed, not configured yet
+                external=False,
+                custom=True,
+                official=False,
+                update_available=False,
+                latest_version="",
+                instance_id="",
+                can_update=False,
+            )
+
             return jsonify(
                 {
-                    "status": "error",
-                    "message": f"No tar.gz release found for {owner}/{repo}. "
-                    "This integration may not have a release available.",
+                    "data": {
+                        "integration": _integration_api_model(integration_obj),
+                        "message": f"Installed {integration_obj.name}",
+                    }
                 }
-            ), 404
-
-        with download_result as archive:
-            _LOG.info("Downloaded %s (%d bytes) for install", archive.filename, archive.size)
-            await archive.install(client.api)
-        _LOG.info("Installed integration %s successfully", integration.get("name"))
-
-        # Return the updated integration data for the SPA.
-        _cat_map = _get_category_name_map()
-        categories_list = [_cat_map.get(c, c) for c in integration.get("categories", [])]
-        integration_obj = AvailableIntegration(
-            driver_id=driver_id,
-            name=integration.get("name", driver_id),
-            description=integration.get("description", ""),
-            icon=integration.get("icon", "puzzle-piece"),
-            home_page=integration.get("repository", ""),
-            developer=integration.get("author", ""),
-            version="",
-            category=categories_list[0] if categories_list else "",
-            categories=categories_list,
-            installed=False,
-            driver_installed=True,  # Just installed, not configured yet
-            external=False,
-            custom=True,
-            official=False,
-            update_available=False,
-            latest_version="",
-            instance_id="",
-            can_update=False,
-        )
-
-        return jsonify(
-            {
-                "data": {
-                    "integration": _integration_api_model(integration_obj),
-                    "message": f"Installed {integration_obj.name}",
-                }
-            }
-        )
+            )
 
     except UnfurledError as e:
         _LOG.error("Install failed: %s", e)
@@ -3034,42 +3103,43 @@ async def _do_self_update_inplace(
     """
     global _self_update_pending
     try:
-        _LOG.info(
-            "Self-update-inplace background: downloading IM %s from %s/%s",
-            version,
-            im_owner,
-            im_repo,
-        )
-        github_client = _github_client
-        if not github_client:
-            raise RuntimeError("GitHub client is no longer initialized")
-        download_result = await github_client.download_release_asset(
-            im_owner, im_repo, asset_pattern=asset_pattern, version=version
-        )
-        if not download_result:
-            _LOG.error(
-                "Self-update-inplace: no asset found for %s in %s/%s",
+        client = _remote_clients.get(remote_id)
+        if not client:
+            raise RuntimeError("Active Remote is no longer configured")
+        async with _standby_inhibitor(client):
+            _LOG.info(
+                "Self-update-inplace background: downloading IM %s from %s/%s",
                 version,
                 im_owner,
                 im_repo,
             )
-            _self_update_pending = False
-            return
-
-        with download_result as archive:
-            _LOG.info(
-                "Self-update-inplace: downloaded %s (%d bytes) — sending install",
-                archive.filename,
-                archive.size,
+            github_client = _github_client
+            if not github_client:
+                raise RuntimeError("GitHub client is no longer initialized")
+            download_result = await github_client.download_release_asset(
+                im_owner, im_repo, asset_pattern=asset_pattern, version=version
             )
+            if not download_result:
+                _LOG.error(
+                    "Self-update-inplace: no asset found for %s in %s/%s",
+                    version,
+                    im_owner,
+                    im_repo,
+                )
+                _self_update_pending = False
+                return
 
-            client = _remote_clients.get(remote_id)
-            if not client:
-                raise RuntimeError("Active Remote is no longer configured")
-            await archive.install(client.api, update=True)
-        # Install accepted — remote will restart IM.  Keep _self_update_pending
-        # True so /health returns "UPDATING" until the new IM process takes over.
-        _LOG.info("Self-update-inplace: install sent for %s, awaiting IM restart", version)
+            with download_result as archive:
+                _LOG.info(
+                    "Self-update-inplace: downloaded %s (%d bytes) — sending install",
+                    archive.filename,
+                    archive.size,
+                )
+
+                await archive.install(client.api, update=True)
+            # Install accepted — remote will restart IM.  Keep _self_update_pending
+            # True so /health returns "UPDATING" until the new IM process takes over.
+            _LOG.info("Self-update-inplace: install sent for %s, awaiting IM restart", version)
     except Exception as e:
         _LOG.error("Self-update-inplace background task failed: %s", e)
         # Clear flag so /health goes back to "OK" and /updating can navigate away
