@@ -18,7 +18,7 @@ import secrets
 import sys
 import threading
 import time
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncGenerator, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -649,7 +649,7 @@ async def _release_operation_lock(remote_id: str | None, operation_name: str) ->
 
 
 @asynccontextmanager
-async def _standby_inhibitor(client: Remote, *, installs: int = 1) -> AsyncIterator[None]:
+async def _standby_inhibitor(client: Remote, *, installs: int = 1) -> AsyncGenerator[None, None]:
     """Keep the Remote awake for two minutes per install; release on every exit."""
     inhibitor_id = f"intg-manager-{secrets.token_hex(12)}"
     try:
@@ -3218,9 +3218,7 @@ async def self_update_inplace() -> ResponseReturnValue:
     # background task, so the browser lands on /updating and waits correctly.
     _self_update_pending = True
     _LOG.info("Self-update-inplace: queuing background task for %s", version)
-    asyncio.create_task(
-        _do_self_update_inplace(remote_id, im_owner, im_repo, asset_pattern, version)  # ty:ignore[invalid-argument-type]
-    )
+    asyncio.create_task(_do_self_update_inplace(remote_id, im_owner, im_repo, asset_pattern, version))
 
     return jsonify({"data": {"started": True, "targetVersion": version}})
 
@@ -3512,7 +3510,7 @@ async def get_home_assistant_services() -> ResponseReturnValue:
                 ssl_context = _get_ssl_context()
                 connector = aiohttp.TCPConnector(ssl=ssl_context)
                 async with aiohttp.ClientSession(connector=connector) as session:
-                    async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=10)) as resp:  # ty:ignore[invalid-argument-type]
+                    async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=10)) as resp:
                         if resp.status == 200:
                             data = await resp.json()
                             # Find notify domain
@@ -3861,7 +3859,7 @@ async def download_integration_logs() -> ResponseReturnValue:
 
     try:
         if len(services) == 1:
-            log_text = await client.api.get_logs(  # ty:ignore[unresolved-attribute]
+            log_text = await client.api.get_logs(
                 priority=priority,
                 service=services[0],
                 limit=10000,
@@ -3875,7 +3873,7 @@ async def download_integration_logs() -> ResponseReturnValue:
             # Fetch each service as text and concatenate
             parts = []
             for svc in services:
-                svc_text = await client.api.get_logs(  # ty:ignore[unresolved-attribute]
+                svc_text = await client.api.get_logs(
                     priority=priority,
                     service=svc,
                     limit=10000,
@@ -4090,9 +4088,7 @@ async def get_orphaned_entities() -> ResponseReturnValue:
         return _api_error("remote_offline", "The active remote is offline", 503)
 
     try:
-        orphaned_entities = (
-            await client.helpers.find_orphaned_entities()  # ty:ignore[unresolved-attribute]
-        )  # ty:ignore[unresolved-attribute]
+        orphaned_entities = await client.helpers.find_orphaned_entities()
         _LOG.debug("Orphaned entities data: %s", orphaned_entities)
 
         # Group entities by activity for display
@@ -4118,7 +4114,7 @@ async def get_orphaned_entities() -> ResponseReturnValue:
                 integration_copy["localized_name"] = _get_localized_name(integration.get("name"), "Unknown Integration")
                 entity_copy["integration"] = integration_copy
 
-            activities[activity_id]["entities"].append(entity_copy)  # ty:ignore[unresolved-attribute]
+            activities[activity_id]["entities"].append(entity_copy)
 
         return jsonify({"data": {"activities": activities}})
     except UnfurledError as e:
@@ -4136,9 +4132,7 @@ async def get_unused_activity_entities() -> ResponseReturnValue:
         return _api_error("remote_offline", "The active remote is offline", 503)
 
     try:
-        unused = (
-            await client.helpers.find_unused_activity_entities()  # ty:ignore[unresolved-attribute]
-        )  # ty:ignore[unresolved-attribute]
+        unused = await client.helpers.find_unused_activity_entities()
         _LOG.debug("Unused activity entities data: %s", unused)
 
         # Group by activity for display
@@ -4160,7 +4154,7 @@ async def get_unused_activity_entities() -> ResponseReturnValue:
                 integration_copy = integration.copy()
                 integration_copy["localized_name"] = _get_localized_name(integration.get("name"), "Unknown Integration")
                 entity_copy["integration"] = integration_copy
-            activities[activity_id]["entities"].append(entity_copy)  # ty:ignore[unresolved-attribute]
+            activities[activity_id]["entities"].append(entity_copy)
 
         return jsonify({"data": {"activities": activities}})
     except UnfurledError as e:
@@ -4304,9 +4298,7 @@ async def reassociate_ir_codeset() -> ResponseReturnValue:
             return _api_error("invalid_request", "Missing device_id or remote_name", 400)
 
         # Create remote with custom codeset ID
-        await client.api.post_remote(  # ty:ignore[unresolved-attribute]
-            {"name": {"en": remote_name}, "codeset_id": device_id}
-        )
+        await client.api.post_remote({"name": {"en": remote_name}, "codeset_id": device_id})
 
         _LOG.info("Created remote '%s' for codeset %s", remote_name, device_id)
         return jsonify(
@@ -4331,7 +4323,7 @@ async def system_reboot() -> ResponseReturnValue:
         return _api_error("remote_unavailable", "Not connected to remote", 503)
 
     try:
-        await client.api.post_system_command("REBOOT")  # ty:ignore[unresolved-attribute]
+        await client.api.post_system_command("REBOOT")
         return jsonify({"data": {"sent": True, "message": "Reboot command sent"}})
     except UnfurledError as e:
         _LOG.error("Failed to reboot remote: %s", e)
@@ -4346,7 +4338,7 @@ async def system_power_off() -> ResponseReturnValue:
         return _api_error("remote_unavailable", "Not connected to remote", 503)
 
     try:
-        await client.api.post_system_command("POWER_OFF")  # ty:ignore[unresolved-attribute]
+        await client.api.post_system_command("POWER_OFF")
         return jsonify({"data": {"sent": True, "message": "Power off command sent"}})
     except UnfurledError as e:
         _LOG.error("Failed to power off remote: %s", e)

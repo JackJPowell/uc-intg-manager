@@ -1,7 +1,7 @@
 # Releases and native builds
 
 Push a `v<version>` tag to publish through **Integration Manager build**, which
-calls `uc-intg-build` at `v1`. Manual dispatch builds and validates without
+calls `uc-intg-build` at `v1.0.1` with ty for Python type checking. Manual dispatch builds and validates without
 publishing; this caller does not expose the shared workflow's `release-tag`
 opt-in for manual publication. Keep `driver.json`, `pyproject.toml`, and the tag
 consistent; the pre-push hook checks these. Update `CHANGELOG.md` first. The
@@ -53,7 +53,7 @@ Before accepting a release:
 - Run `git diff --check`, parse workflow YAML, check shell syntax, and run
   `docker compose -f dev/docker-compose.yml config`.
 - Run `uv lock --check`, sync clean Python 3.14 environments for runtime, dev, and
-  build groups, then run pytest, mypy, UI typechecking and the UI build.
+  build groups, then run pytest, `ty check`, UI typechecking and the UI build.
 - Build with PyInstaller and inspect the archive layout, executable mode, checksum,
   tag/manual metadata, and packaged static assets. Import modules with network
   access controlled; importing `driver` does not invoke its `main` function.

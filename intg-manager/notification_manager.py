@@ -593,6 +593,9 @@ def get_notification_manager(remote_id: str | None = None, remote_name: str = ""
         else:
             remote_id = ""
 
+    # Use the default manager when configuration did not resolve a Remote ID.
+    remote_id = remote_id or ""
+
     # Get or create manager for this remote
     if remote_id not in _notification_managers:
         _notification_managers[remote_id] = NotificationManager(remote_id, remote_name)

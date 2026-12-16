@@ -60,4 +60,4 @@ jobs:
         run: uv run --locked --no-dev --group test pytest -q
 
       - name: Type-check Python
-        run: uv run --locked --no-dev --group typing mypy
+        run: uv run --locked --no-dev --group typing ty check

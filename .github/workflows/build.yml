@@ -7,7 +7,7 @@ on:
 
 jobs:
   build:
-    uses: JackJPowell/uc-intg-build/.github/workflows/build.yml@v1
+    uses: JackJPowell/uc-intg-build/.github/workflows/build.yml@v1.0.1
     permissions:
       contents: write
       actions: read

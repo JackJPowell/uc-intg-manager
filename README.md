@@ -347,7 +347,9 @@ Use `uv run --locked` for development tools. Add runtime dependencies with
 `uv add --group lint TOOL`, `uv add --group typing TOOL`, or
 `uv add --group build TOOL`; commit both `pyproject.toml` and `uv.lock`.
 The `dev` group includes all four tool groups, following uc-intg-demo.
-Dependency declarations live only in `pyproject.toml`.
+Dependency declarations live only in `pyproject.toml`. Python type checking uses
+`uv run --locked ty check`; see [code guidelines](docs/code_guidelines.md) for the
+configured scope and other checks.
 
 The development container uses `docker compose -f dev/docker-compose.yml up --build`.
 Rebuild after dependency changes. Its Python environment lives at `/opt/venv`, so
