@@ -4,13 +4,24 @@ Integration Backup Service.
 This module provides functionality to backup and restore integration
 configurations using the UC Remote's setup API flow.
 
-The backup flow:
+Two setup flows are supported. A driver whose setup_data_schema has the field
+``uc.expert`` uses the flow of the Unfolded Circle Rust SDK; all other drivers
+use the choice flow.
+
+The choice flow:
 1. POST /intg/setup with driver_id, reconfigure=true, setup_data={} (initiates setup mode)
 2. GET /intg/setup/{driver_id} to retrieve the setup page with choices
 3. Parse the response to get the first dropdown choice ID
 4. PUT /intg/setup/{driver_id} with input_values={choice, action=backup}
 5. GET /intg/setup/{driver_id} to retrieve the updated page with backup data
 6. Parse the response to extract backup_data from textarea field
+
+The Rust SDK flow (backup is part of the advanced setup only):
+1. POST /intg/setup with driver_id, reconfigure=true, setup_data={uc.expert: "true"}
+2. GET /intg/setup/{driver_id} until the menu with the dropdown uc.action is shown
+3. PUT /intg/setup/{driver_id} with input_values={uc.action: backup}
+4. GET /intg/setup/{driver_id} until the textarea uc.config holds the backup
+5. DELETE /intg/setup/{driver_id}; the backup page changes nothing
 
 :license: Mozilla Public License Version 2.0, see LICENSE for more details.
 """
@@ -32,6 +43,15 @@ _LOG = logging.getLogger(__name__)
 
 # Backup storage file
 BACKUP_FILE = MANAGER_DATA_FILE
+
+# Field ids and the backup action of the setup pages of the Unfolded Circle Rust SDK.
+SDK_EXPERT_FIELD = "uc.expert"
+SDK_ACTION_FIELD = "uc.action"
+SDK_CONFIG_FIELD = "uc.config"
+SDK_BACKUP_ACTION = "backup"
+
+# Seconds the Rust SDK flow waits for each setup page.
+SETUP_PAGE_TIMEOUT = 15
 
 
 def _load_backups() -> dict[str, Any]:
@@ -127,6 +147,8 @@ async def backup_integration(
     3. Send backup action request
     4. Extract and return the backup data
 
+    A driver built on the Rust SDK uses its own flow, see the module docstring.
+
     :param client: The Remote CoreAPI instance
     :param driver_id: The driver ID to backup
     :param save_to_file: Whether to save to integration_backups.json
@@ -136,6 +158,12 @@ async def backup_integration(
     _LOG.info("Starting backup for integration: %s", driver_id)
 
     try:
+        if await _uses_sdk_setup(client, driver_id):
+            sdk_backup = await _backup_sdk_driver(client, driver_id)
+            if sdk_backup is None:
+                return None
+            return _store_backup(driver_id, sdk_backup, save_to_file, remote_id)
+
         # Step 1: Start the setup flow (this just initiates setup mode)
         start_response = await client.post_integration_setup(
             {"driver_id": driver_id, "reconfigure": True, "setup_data": {}}
@@ -245,14 +273,7 @@ async def backup_integration(
         # Brief pause after completing setup
         await asyncio.sleep(API_DELAY)
 
-        # Save to file if requested
-        if save_to_file:
-            if save_backup(driver_id, backup_data, remote_id):
-                _LOG.info("Backup for '%s' completed successfully", driver_id)
-            else:
-                _LOG.warning("Backup for '%s' extracted but failed to save to file", driver_id)
-
-        return backup_data
+        return _store_backup(driver_id, backup_data, save_to_file, remote_id)
 
     except UnfurledError as e:
         _LOG.error("API error during backup of %s: %s", driver_id, e)
@@ -262,6 +283,140 @@ async def backup_integration(
         except UnfurledError:
             pass
         return None
+
+
+def _store_backup(driver_id: str, backup_data: str, save_to_file: bool, remote_id: str | None) -> str:
+    """Save the backup if requested and return it."""
+    if save_to_file:
+        if save_backup(driver_id, backup_data, remote_id):
+            _LOG.info("Backup for '%s' completed successfully", driver_id)
+        else:
+            _LOG.warning("Backup for '%s' extracted but failed to save to file", driver_id)
+    return backup_data
+
+
+def _page_settings(setup_response: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the settings on the page of a setup response."""
+    user_action = setup_response.get("require_user_action")
+    page = user_action.get("input") if isinstance(user_action, dict) else None
+    settings = page.get("settings") if isinstance(page, dict) else None
+    return [setting for setting in settings if isinstance(setting, dict)] if isinstance(settings, list) else []
+
+
+def _find_setting(setup_response: dict[str, Any], field_id: str) -> dict[str, Any] | None:
+    """Return the setting with the given id on the page of a setup response."""
+    return next((s for s in _page_settings(setup_response) if s.get("id") == field_id), None)
+
+
+def _field_value(setting: dict[str, Any], kind: str, key: str) -> Any:
+    """Return ``setting.field.<kind>.<key>``, or None when a level is missing."""
+    field = setting.get("field")
+    value = field.get(kind) if isinstance(field, dict) else None
+    return value.get(key) if isinstance(value, dict) else None
+
+
+async def _uses_sdk_setup(client: CoreAPI, driver_id: str) -> bool:
+    """Return whether the driver's intro page has the advanced setup checkbox of the Rust SDK.
+
+    If the driver can't be read, the choice flow is used.
+    """
+    try:
+        driver = await client.get_driver(driver_id)
+    except UnfurledError as e:
+        _LOG.warning("Could not read driver %s, using the choice flow for its backup: %s", driver_id, e)
+        return False
+    schema = driver.get("setup_data_schema") if isinstance(driver, dict) else None
+    settings = schema.get("settings") if isinstance(schema, dict) else None
+    return isinstance(settings, list) and any(
+        isinstance(setting, dict) and setting.get("id") == SDK_EXPERT_FIELD for setting in settings
+    )
+
+
+async def _wait_for_setting(client: CoreAPI, driver_id: str, field_id: str) -> dict[str, Any] | None:
+    """Poll the setup until it waits for the user on a page with the given field, and return that field.
+
+    A page without the field is polled again, since it may still be the previous page.
+    Return None if the field does not show in time, the setup ends or a response is empty.
+    """
+    start = time.monotonic()
+    setting_ids: list[Any] = []
+    while time.monotonic() - start < SETUP_PAGE_TIMEOUT:
+        await asyncio.sleep(API_DELAY)
+        response = await client.get_integration_setup(driver_id)
+        if not response:
+            _LOG.error("No response from get_setup for %s while waiting for %s", driver_id, field_id)
+            return None
+        state = response.get("state")
+        if state == "WAIT_USER_ACTION":
+            if (setting := _find_setting(response, field_id)) is not None:
+                return setting
+            setting_ids = [s.get("id") for s in _page_settings(response)]
+        elif state != "SETUP":
+            _LOG.warning(
+                "Unexpected setup state '%s' while waiting for %s for %s",
+                state,
+                field_id,
+                driver_id,
+            )
+            return None
+    _LOG.warning(
+        "Setup of %s showed no field %s after %.1fs (last page fields: %s)",
+        driver_id,
+        field_id,
+        time.monotonic() - start,
+        setting_ids,
+    )
+    return None
+
+
+async def _backup_sdk_driver(client: CoreAPI, driver_id: str) -> str | None:
+    """Run the backup of a Rust SDK driver and return the backup text, or None on failure."""
+    try:
+        start_response = await client.post_integration_setup(
+            {"driver_id": driver_id, "reconfigure": True, "setup_data": {SDK_EXPERT_FIELD: "true"}}
+        )
+    except UnfurledError as e:
+        _LOG.error("API error starting the backup of %s: %s", driver_id, e)
+        return None
+    if not start_response:
+        _LOG.error("No response from start_setup for %s", driver_id)
+        return None
+
+    try:
+        menu = await _wait_for_setting(client, driver_id, SDK_ACTION_FIELD)
+        if menu is None:
+            return None
+        items = _field_value(menu, "dropdown", "items")
+        if not any(
+            isinstance(item, dict) and item.get("id") == SDK_BACKUP_ACTION
+            for item in (items if isinstance(items, list) else [])
+        ):
+            _LOG.warning("Setup menu of %s offers no backup (no configured device?)", driver_id)
+            return None
+
+        await asyncio.sleep(API_DELAY)
+        if not await client.put_integration_setup(driver_id, {SDK_ACTION_FIELD: SDK_BACKUP_ACTION}):
+            _LOG.error("No response from backup request for %s", driver_id)
+            return None
+
+        page = await _wait_for_setting(client, driver_id, SDK_CONFIG_FIELD)
+        if page is None:
+            return None
+        backup_data = _field_value(page, "textarea", "value")
+        if not isinstance(backup_data, str) or not backup_data:
+            _LOG.warning("Backup page of %s has no backup text", driver_id)
+            return None
+        _LOG.debug("Successfully extracted backup data for %s", driver_id)
+        return backup_data
+    except UnfurledError as e:
+        _LOG.error("API error during backup of %s: %s", driver_id, e)
+        return None
+    finally:
+        try:
+            await client.delete_integration_setup(driver_id)
+        except UnfurledError as e:
+            _LOG.warning("Failed to end the setup of %s after backup: %s", driver_id, e)
+        await asyncio.sleep(API_DELAY)
 
 
 def _clean_backup_data(raw_data: str) -> str:
