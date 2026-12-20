@@ -66,8 +66,7 @@ The Integration Manager can automatically detect when newer versions of your cus
 
 - **Automatic Update Detection**: Periodically checks GitHub releases for new versions
 - **One-Click Updates**: Update integrations directly from the web interface
-- **Configuration Backup & Restore**: Automatically backs up integration settings before updating and restores them after installation (for integrations that support the backup feature)
-- **Universal Update Support**: Update any integration, even those without backup/restore support (will require reconfiguration)
+- **In-Place Updates**: The Remote replaces the integration and keeps its configuration (requires Remote firmware 2.9.3 or newer)
 - **Version Tracking**: View current and available versions for all installed integrations
 - **Beta Update Options**: Receive update notifications for beta releases when enabled in settings
 
@@ -277,13 +276,9 @@ when IM's web server starts again.
 3. Click the **Update** button to install the latest version, or use the dropdown to:
    - Select a specific version to install
    - View release notes for any version
-   - Choose an alternate update method (with or without entity re-registration)
-4. The manager will:
-   - Backup the current configuration
-   - Download the selected release from GitHub
-   - Uninstall the old version
-   - Install the new version
-   - Restore the configuration
+4. The Remote updates the integration in place. The configuration stays as it is.
+
+Updates need Remote firmware 2.9.3 or newer.
 
 ### Installing a New Integration
 
