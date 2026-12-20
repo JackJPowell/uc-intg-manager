@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUp, Check, ChevronLeft, ChevronRight, CircleAlert, Layers, Power, RefreshCw, Trash2 } from 'lucide-react'
+import { ArrowUp, Check, ChevronLeft, ChevronRight, CircleAlert, Layers, LoaderCircle, Power, RefreshCw, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, type SystemMessage, type DiagnosticActivityResult } from '../lib/api'
 import { activityCleanupDescription, invalidateActivityScans, type ActivityCleanupSelection } from '../lib/activityCleanup'
@@ -173,7 +173,7 @@ export function RemotePage() {
         <p className="remote-target">{remote?.name}</p>
         {action.isError && <p role="alert" className="remote-error">{action.error.message}</p>}
         <button ref={cancelButton} disabled={action.isPending} onClick={() => setConfirmation(null)}>Cancel</button>
-        <button className={confirmation.kind === 'shutdown' ? 'remote-danger' : 'remote-primary'} disabled={busy || !online} onClick={() => action.mutate(confirmation)}>{action.isPending ? 'Sending…' : confirmation.kind === 'update' ? 'Update integration' : confirmation.kind === 'remove' ? 'Remove from activity' : confirmation.kind === 'restart' ? 'Restart Remote' : 'Shut down'}</button>
+        <button className={confirmation.kind === 'shutdown' ? 'remote-danger' : 'remote-primary'} disabled={busy || !online} aria-busy={action.isPending} onClick={() => action.mutate(confirmation)}>{action.isPending && confirmation.kind === 'update' && <LoaderCircle className="spin" aria-hidden="true" />}{action.isPending ? confirmation.kind === 'update' ? 'Updating...' : 'Sending…' : confirmation.kind === 'update' ? 'Update integration' : confirmation.kind === 'remove' ? 'Remove from activity' : confirmation.kind === 'restart' ? 'Restart Remote' : 'Shut down'}</button>
       </section> : <>
         <div className="remote-title"><p className="remote-eyebrow">{page === 0 ? 'Integration maintenance' : page === 1 ? 'Activity references' : 'Remote controls'}</p><h1>{pages[page]}</h1></div>
         {bootstrap.isPending ? <p role="status">Connecting…</p> : bootstrap.isError ? <p role="alert" className="remote-error">Unable to load Remote. Use refresh to reconnect.</p> : !remoteId ? <p>No Remote configured. Add one in the full manager.</p> : <>

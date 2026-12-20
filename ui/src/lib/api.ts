@@ -2,6 +2,7 @@ import type { Bootstrap, Integration, IntegrationSetupDefinition, IntegrationSet
 
 type Envelope<T> = { data: T }
 type ErrorEnvelope = { error?: { code?: string; message?: string } }
+export type UpdateAllResult = { updated: Array<{ id: string; name: string }>; failed: Array<{ id: string; name: string; message: string }>; remaining: number; stoppedReason: string | null }
 export type FirmwareStatus = { installedVersion: string; updateAvailable: boolean; availableVersion?: string; title?: string; releaseNotesUrl?: string; inProgress: boolean; state: string; updatePercent: number; downloadPercent: number; currentStep: number; totalSteps: number; currentStepPercent: number }
 export type DockFirmwareStatus = { id: string; name: string; model: string; installedVersion: string; updateAvailable: boolean; availableVersion?: string; error?: string }
 
@@ -28,6 +29,7 @@ export const api = {
   integrations: () => request<Integration[]>('/integrations'),
   catalog: () => request<Integration[]>('/catalog/integrations'),
   refreshIntegrations: () => request<{ refreshed: boolean }>('/integrations/refresh', { method: 'POST' }),
+  updateAllIntegrations: () => request<UpdateAllResult>('/integrations/update-all', { method: 'POST' }),
   integrationSetup: (id: string) => request<IntegrationSetupDefinition>(`/integrations/${encodeURIComponent(id)}/setup`),
   startIntegrationSetup: (id: string, setupData: Record<string, string>, reconfigure = false) => request<IntegrationSetupInfo>(`/integrations/${encodeURIComponent(id)}/setup`, { method: 'POST', body: JSON.stringify({ setupData, reconfigure }) }),
   integrationSetupStatus: (id: string) => request<IntegrationSetupInfo>(`/integrations/${encodeURIComponent(id)}/setup/status`),

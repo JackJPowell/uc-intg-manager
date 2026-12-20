@@ -5,16 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v3.5.1
 
 ### Changed
 
-- Use shared build defaults to infer the integration name and entrypoint; trigger release builds on `v*` tags and keep manual dispatch for validation.
-- Align development tooling with uc-intg-demo: separate test, Ruff lint, typing, and build dependency groups; aggregate dev tools; project-aware pytest defaults and stricter mypy checks.
+- **Formatted release notes** — Integration release notes now display headings, lists, links, tables, and code blocks for easier reading.
+
+## 3.5.0 - 2026-12-16
+
+### Added
+
+- **Update All** — Update all eligible integrations from Your integrations, excluding Docker and externally managed updates.
+- **Stay awake during updates** — Prevent Remote standby during integration installs and updates.
+
+### Changed
+
+- **Clearer Remote update feedback** — Show “Updating…” with a spinner while an integration update is running.
 
 ### Fixed
 
-- Use the Docker image's prepared Python environment explicitly at startup, so a preserved `PATH` from an older container cannot select an interpreter without the integration dependencies. Check core dependency imports during image builds. Addresses the interpreter-mismatch scenario reported in #60.
+- Suppress integration disconnect notifications while a Remote backup is running.
+- Fix Docker startup failures caused by an outdated container Python path.
+
+---
 
 ## 3.4.0 - 2026-12-01
 

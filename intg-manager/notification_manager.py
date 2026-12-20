@@ -219,7 +219,9 @@ class NotificationManager:
         except Exception as e:
             _LOG.error("Failed to send new integration notification: %s", e)
 
-    async def notify_integration_error_state(self, driver_id: str, integration_name: str, state: str) -> None:
+    async def notify_integration_error_state(
+        self, driver_id: str, integration_name: str, state: str, *, backup_running: bool = False
+    ) -> None:
         """
         Notify when an integration enters an error state.
 
@@ -230,7 +232,13 @@ class NotificationManager:
         :param driver_id: Driver ID of the integration
         :param integration_name: Name of the integration
         :param state: Current state
+        :param backup_running: Suppress errors and restart failure tracking during a Remote backup
         """
+        if backup_running:
+            if self._consecutive_errors.pop(driver_id, None) is not None:
+                self._save_notification_state()
+            return
+
         settings = self._load_settings()
         if not self._should_notify(settings) or not settings.triggers.integration_error_state:
             return
@@ -584,6 +592,9 @@ def get_notification_manager(remote_id: str | None = None, remote_name: str = ""
                 remote_id = ""
         else:
             remote_id = ""
+
+    # Use the default manager when configuration did not resolve a Remote ID.
+    remote_id = remote_id or ""
 
     # Get or create manager for this remote
     if remote_id not in _notification_managers:

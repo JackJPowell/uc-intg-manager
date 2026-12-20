@@ -94,7 +94,7 @@ def test_operation_and_remote_lifecycle_are_scoped_to_the_active_remote():
 def test_automatic_updates_are_scheduled_and_do_not_require_backup_support():
     source = SERVER.read_text(encoding="utf-8")
     assert "await _run_automatic_updates(remote_id)" in source
-    assert "Processing %d automatic integration update(s) sequentially" in source
+    assert "Processing %d integration update(s) sequentially" in source
     assert "can_auto_update" not in source
     auto_update_runner = source[
         source.index("async def _run_automatic_updates") : source.index("async def _get_installed_integrations")

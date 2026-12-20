@@ -9,7 +9,7 @@ and pylint are replaced by Ruff.
 
 - `test`: pytest and coverage.
 - `lint`: Ruff.
-- `typing`: mypy and request type stubs.
+- `typing`: ty and request type stubs.
 - `build`: PyInstaller and license tooling.
 - `dev`: includes all four groups, matching the demo's development setup.
 
@@ -25,16 +25,22 @@ Run the same checks as the shared workflow:
 ```shell
 uv run --locked ruff check .
 uv run --locked ruff format --check .
-uv run --locked mypy
+uv run --locked ty check
 uv run --locked pytest
 ```
 
 Pytest discovers `intg-manager/tests` and adds `intg-manager` to its import path.
-Mypy checks application source in `intg-manager`; the nested test directory is
-excluded to mirror the demo's separation of application and test code. Application
-functions require annotations, untyped function bodies are checked, and unused
-ignores are reported. The pinned UC libraries are analyzed from source because
-they do not advertise their inline types with `py.typed` markers.
+ty checks application source in `intg-manager` against Python 3.11, the minimum
+supported version. The nested test directory is excluded because its fixtures use
+deliberately partial mocks. `tool.ty.environment.root` makes the application's
+direct module imports resolvable. Configuration lives in `pyproject.toml`, and
+both CI workflows select ty from the `typing` dependency group.
+
+Fix typing errors in code where possible. When a library annotation makes a
+suppression necessary, use a rule-specific `# ty: ignore[rule-name]` with an
+adjacent comment explaining the limitation. Unused suppressions fail the check;
+avoid blanket rule exclusions or file-wide ignores. See the
+[ty configuration reference](https://docs.astral.sh/ty/reference/configuration/).
 
 CI can install individual groups with `uv run --locked --no-dev --group GROUP`.
 Production Docker images continue to install runtime dependencies only.

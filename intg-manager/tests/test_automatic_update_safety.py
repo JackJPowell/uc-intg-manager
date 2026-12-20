@@ -5,6 +5,7 @@ import logging
 import os
 import sys
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -14,7 +15,8 @@ import web_server as ws  # noqa: E402
 
 @pytest.mark.parametrize("bundled", [False, True], ids=["regular", "bundle"])
 @pytest.mark.parametrize("after_download", ["idle", "undocked", "activity", "unreachable"])
-def test_automatic_updates_recheck_before_install(monkeypatch, caplog, bundled, after_download):
+@pytest.mark.parametrize("automatic", [True, False], ids=["nightly", "manual"])
+def test_automatic_updates_recheck_before_install(monkeypatch, caplog, bundled, after_download, automatic):
     state = {"prepared": False}
     archives = []
     installs = []
@@ -32,6 +34,7 @@ def test_automatic_updates_recheck_before_install(monkeypatch, caplog, bundled, 
 
     client = SimpleNamespace(
         api=SimpleNamespace(get_charger=get_charger, get_activities=get_activities),
+        system=SimpleNamespace(set_standby_inhibitor=AsyncMock(), remove_standby_inhibitor=AsyncMock()),
         settings=SimpleNamespace(localization=SimpleNamespace(language_code="en_US")),
     )
 
@@ -94,12 +97,21 @@ def test_automatic_updates_recheck_before_install(monkeypatch, caplog, bundled, 
     monkeypatch.setattr(ws._bundle_client, "build_update", prepare)
 
     with caplog.at_level(logging.INFO):
-        asyncio.run(ws._run_automatic_updates("test-remote"))
+        if automatic:
+            asyncio.run(ws._run_automatic_updates("test-remote"))
+        else:
+            asyncio.run(ws._run_integration_update_batch("test-remote", automatic=False))
 
-    expected = 2 if after_download == "idle" else 0
+    expected = 2 if after_download == "idle" or not automatic else 0
     assert len(installs) == expected
-    assert len(archives) == (2 if after_download == "idle" else 1)
+    assert len(archives) == (2 if expected else 1)
     assert all(archive.closed for archive in archives)
-    assert caplog.text.count("Automatically updated") == expected
+    assert caplog.text.count("Automatically updated" if automatic else "Manually updated") == expected
     assert not ws._operation_state_for("test-remote").in_progress
     assert refreshes == ["test-remote"]
+
+    client.system.set_standby_inhibitor.assert_awaited_once()
+    assert client.system.set_standby_inhibitor.await_args.kwargs["delay"] == 240
+    client.system.remove_standby_inhibitor.assert_awaited_once_with(
+        client.system.set_standby_inhibitor.await_args.args[0]
+    )
