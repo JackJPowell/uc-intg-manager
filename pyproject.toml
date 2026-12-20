@@ -1,6 +1,6 @@
 [project]
 name = "uc-intg-manager"
-version = "3.4.1"
+version = "3.5.1"
 description = "Unfolded Circle Integration Manager - Web interface for managing custom integrations"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -17,7 +17,7 @@ dependencies = [
     # Core dependencies
     "ucapi==0.8.0",
     "ucapi-framework==1.10.0",
-    "unfurled>=0.7.0",
+    "unfurled>=0.7.1",
     "pyee>=9.0",
     # Web framework
     "flask>=3.0.0",
@@ -34,7 +34,10 @@ dependencies = [
 [dependency-groups]
 test = ["pytest>=9.1.1", "pytest-cov>=7.1.0"]
 lint = ["ruff"]
-typing = ["mypy>=2.3.0", "types-requests>=2.32.4.20260107"]
+typing = [
+    "ty>=1.4.0",
+    "types-requests>=2.32.4.20260107",
+]
 build = ["pyinstaller>=6,<7", "pip-licenses"]
 dev = [
     {include-group = "test"},
@@ -61,19 +64,20 @@ known-first-party = [
     "system_messages", "web_server",
 ]
 
-[tool.mypy]
-python_version = "3.11"
-files = ["intg-manager"]
-# Unlike the demo, this repository keeps tests inside the source directory.
-exclude = ["^intg-manager/tests/"]
-check_untyped_defs = true
-disallow_untyped_defs = true
-warn_unused_ignores = true
+[tool.ty.environment]
+# Check against the minimum supported Python version, as with Ruff.
+python-version = "3.11"
+# Application modules are imported directly from this directory.
+root = ["./intg-manager"]
 
-[[tool.mypy.overrides]]
-# These pinned UC libraries have annotations but do not ship py.typed markers.
-module = ["ucapi", "ucapi.*", "ucapi_framework", "ucapi_framework.*"]
-follow_untyped_imports = true
+[tool.ty.src]
+include = ["intg-manager"]
+# Tests live inside the application directory and use deliberately partial mocks.
+exclude = ["intg-manager/tests"]
+
+[tool.ty.rules]
+# Keep suppressions specific and remove them when library annotations improve.
+unused-ignore-comment = "error"
 
 [tool.pytest.ini_options]
 testpaths = ["intg-manager/tests"]

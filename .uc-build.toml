@@ -16,6 +16,7 @@ required-resources = [
 test-group = "test"
 lint-group = "lint"
 type-group = "typing"
+type-checker = "ty"
 test-args = ["intg-manager/tests", "-q", "--cov", "--cov-report=xml"]
 
 [frontend]

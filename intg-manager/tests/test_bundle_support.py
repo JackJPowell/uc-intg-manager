@@ -5,6 +5,7 @@ import copy
 import os
 import sys
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from aiohttp import web
@@ -129,7 +130,11 @@ def _client(api):
     return SimpleNamespace(
         api=api,
         device=SimpleNamespace(sw_version="2.9.3"),
-        system=SimpleNamespace(flags=SimpleNamespace(inplace_upgrade_available=True)),
+        system=SimpleNamespace(
+            flags=SimpleNamespace(inplace_upgrade_available=True),
+            set_standby_inhibitor=AsyncMock(),
+            remove_standby_inhibitor=AsyncMock(),
+        ),
         settings=SimpleNamespace(localization=SimpleNamespace(language_code="en_US")),
     )
 
