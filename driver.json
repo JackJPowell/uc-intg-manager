@@ -1,6 +1,6 @@
 {
   "driver_id": "intg_manager_driver",
-  "version": "3.5.2",
+  "version": "3.5.3",
   "min_core_api": "0.20.0",
   "name": {
     "en": "Integration Manager",
@@ -37,8 +37,13 @@
             }
           }
         }
+      },
+      {
+        "id": "uc.expert",
+        "label": { "en": "Advanced setup" },
+        "field": { "checkbox": { "value": false } }
       }
     ]
   },
-  "release_date": "2026-12-20"
+  "release_date": "2026-12-23"
 }

@@ -1327,7 +1327,7 @@ wheels = [
 
 [[package]]
 name = "uc-intg-manager"
-version = "3.5.2"
+version = "3.5.3"
 source = { virtual = "." }
 dependencies = [
     { name = "aiohttp" },
@@ -1381,7 +1381,7 @@ requires-dist = [
     { name = "quart", specifier = ">=0.20.0" },
     { name = "requests", specifier = ">=2.32.5" },
     { name = "ucapi", specifier = "==0.8.0" },
-    { name = "ucapi-framework", specifier = "==1.10.0" },
+    { name = "ucapi-framework", specifier = "==1.14.0" },
     { name = "unfurled", specifier = ">=0.7.1" },
     { name = "werkzeug", specifier = ">=3.0.0" },
 ]
@@ -1427,16 +1427,16 @@ wheels = [
 
 [[package]]
 name = "ucapi-framework"
-version = "1.10.0"
+version = "1.14.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "pyee" },
     { name = "ucapi" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f3/da/0449d408e8d5b5c908e82860a61f2c39fecb435662d77c00f75f981ad0f9/ucapi_framework-1.10.0.tar.gz", hash = "sha256:c23bd8f53f288966571bd23c3e96c704f0c145a5594670c82b0d580ceb0c182d", size = 175007, upload-time = "2026-12-01T14:26:10.059Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/45/19/7484923afc3508bcabde7d3e03d8b44a0b7d24a83607f1ca1060f49d9172/ucapi_framework-1.14.0.tar.gz", hash = "sha256:84f197b55b16e499e921c56374c920745855b4c0532881d6a212c1805205c617", size = 255470, upload-time = "2026-12-23T14:21:31.983Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1c/c8/0b6f754cd0565c4bae54a4af05bd4ae2fd7e81fae9b9cb6e0342b3ca3f81/ucapi_framework-1.10.0-py3-none-any.whl", hash = "sha256:60ca242041f9c97ee6c569dcf62a11357078f53338902dcb69c429cd9b9d527a", size = 105237, upload-time = "2026-12-01T14:26:08.487Z" },
+    { url = "https://files.pythonhosted.org/packages/91/73/85fa6f1e7fa01181871f3b484020e8566e49eefdd65b37b7a6fa8698a308/ucapi_framework-1.14.0-py3-none-any.whl", hash = "sha256:1e5e85c092a23beed93505e490b9458ddd39405e099c0f53de03b9eb802ff788", size = 142832, upload-time = "2026-12-23T14:21:30.659Z" },
 ]
 
 [[package]]
